@@ -1,231 +1,309 @@
-// Busca de cartas com filtros, resultados em grade e paginação "Carregar mais".
+// Busca de cartas com os mesmos filtros da coleção do perfil (listas com caixinhas, no estilo do Letterboxd),
+// resultados em grade e paginação numerada.
 // mode "deck": cada carta tem botão de adicionar e mostra a quantidade já no deck.
-// mode "explore": só consulta; o clique abre os detalhes.
-function createCardSearch(root, { mode = 'explore', getDeck, onAdd, onOpen }) {
+// mode "explore": consulta; o clique abre os detalhes e o botão adiciona à coleção.
+// languages: true mostra o filtro de idioma (aba TCG). query: busca inicial (barra do topo).
+// qtyOf(card, lang) / blockReason(card): quantidade já escolhida e motivo de bloqueio (padrão: regras do deck).
+// pageBase: cartas por página aproximadas (vira um múltiplo do número de colunas).
+// initial: filtros já marcados ao abrir ({ set, type, illustrator, rarity, cat } — listas).
+function createCardSearch(root, { mode = 'explore', getDeck, onAdd, onOpen, languages = false, lang = 'pt', query = '', qtyOf, blockReason, pageBase = 24, initial = {} }) {
   const { esc } = UI;
-  const PER_PAGE = 24;
-  const state = { name: '', category: '', type: '', set: '', sort: '', page: 1, items: [], loading: false, error: null, done: false };
+  const { TYPE_NAMES, typePt, typeIn, CAT_NAMES, catPt, catIn, GEN_TOP, genOf, setOf } = CardFilters;
+  // Cartas por página: múltiplo do número de colunas da grade (perto de 24), para a última linha ficar cheia.
+  let PER_PAGE = pageBase;
+  const qtyFor = qtyOf || ((c) => Rules.qtyOf(getDeck(), c.id));
+  const blockFor = blockReason || ((c) => Rules.blockReason(getDeck(), c));
+  const CHUNK = 72; // cartas pedidas à TCGdex por vez (os filtros de geração e coleção são aplicados aqui)
+  const MULTI = ['cat', 'type', 'gen', 'set', 'rar', 'ill', 'show'];
+  const f = { q: query.trim(), lang, cat: initial.cat || [], type: initial.type || [], gen: [], set: initial.set || [], ill: initial.illustrator || [], rar: initial.rarity || [], show: [], sort: '' };
+  let sets = [];
+  let ills = []; // ilustradores (TCGdex)
+  let rars = []; // raridades no idioma escolhido (TCGdex)
   let reqId = 0;
   let debounce;
   const pending = new Set(); // ids com "adicionar" em andamento
+  // Resultados já filtrados (buf) e de onde continuar buscando na TCGdex.
+  let res = { buf: [], fetched: 0, done: false, loading: false, error: null, page: 1 };
+
+  const opt = (v, label, cur) => `<option value="${esc(v)}" ${String(v) === String(cur) ? 'selected' : ''}>${esc(label)}</option>`;
+  const mopt = (v, label, list) => `<option value="${esc(v)}" ${list.includes(String(v)) ? 'selected' : ''}>${esc(label)}</option>`;
+  const isActive = () => !!f.q || MULTI.some((k) => f[k].length);
+
+  function barHtml() {
+    const active = isActive();
+    return `
+      <div class="lb-top">
+        <span class="lb-count" aria-live="polite"></span>
+        <button type="button" class="lb-clear ${active ? '' : 'is-idle'}" data-f-clear ${active ? '' : 'tabindex="-1" aria-hidden="true"'}>${Icons.x} Limpar filtros</button>
+      </div>
+      <div class="lb-filters">
+        <label class="lb-search">${PixelIcons.icon('search')}<input type="search" data-f-q value="${esc(f.q)}" placeholder="Buscar pelo nome" aria-label="Buscar carta pelo nome"></label>
+        ${languages ? `<select class="lb-filter" data-f="lang" data-static="Idioma" aria-label="Idioma">${Object.entries(Api.LANGS).map(([k, v]) => opt(k, v, f.lang)).join('')}</select>` : ''}
+        <select class="lb-filter" multiple data-f="cat" data-label="Categoria" aria-label="Categoria">${Object.keys(CAT_NAMES).map((c) => mopt(c, c, f.cat)).join('')}</select>
+        <select class="lb-filter" multiple data-f="type" data-label="Tipo" aria-label="Tipo">${Object.keys(TYPE_NAMES).map((t) => mopt(t, t, f.type)).join('')}</select>
+        <select class="lb-filter" multiple data-f="gen" data-label="Geração" aria-label="Geração">${GEN_TOP.map((_, i) => mopt(String(i + 1), `Geração ${i + 1}`, f.gen)).join('')}</select>
+        <select class="lb-filter" multiple data-f="set" data-label="Expansão" aria-label="Expansão">${setOptions()}</select>
+        <select class="lb-filter" multiple data-f="rar" data-label="Raridade" aria-label="Raridade">${rarOptions()}</select>
+        <select class="lb-filter" multiple data-f="ill" data-label="Ilustrador" aria-label="Ilustrador">${illOptions()}</select>
+        <select class="lb-filter" multiple data-f="show" data-label="Coleção" aria-label="Coleção">${mopt('have', 'tenho', f.show)}${mopt('missing', 'não tenho', f.show)}</select>
+        <select class="lb-filter lb-sort" data-f="sort" data-static="Ordem" aria-label="Ordenar">${opt('', 'padrão', f.sort)}${opt('name', 'nome (A–Z)', f.sort)}</select>
+      </div>`;
+  }
+  // Antes da lista chegar, as escolhas iniciais já aparecem como opções.
+  const setOptions = () => (sets.length ? sets.map((st) => mopt(st.id, (st.name || st.id).trim(), f.set)) : f.set.map((s) => mopt(s, s, f.set))).join('');
+  const rarOptions = () => [...new Set([...f.rar, ...rars])].map((n) => mopt(n, Api.rarityName(n), f.rar)).join('');
+  const illOptions = () => [...new Set([...f.ill, ...ills])].map((n) => mopt(n, n, f.ill)).join('');
 
   root.innerHTML = `
-    <form class="search-form" role="search" autocomplete="off">
-      <div class="search-input">
-        ${Icons.search}
-        <input type="search" name="name" placeholder="Buscar pelo nome: Pikachu, Pesquisa de Professores…" aria-label="Buscar carta pelo nome">
-        <button type="button" class="icon-btn search-clear" aria-label="Limpar busca" hidden>${Icons.x}</button>
-      </div>
-      <div class="filters">
-        <label class="field"><span>Categoria</span>
-          <select name="category">
-            <option value="">Todas</option><option>Pokémon</option><option>Treinador</option><option>Energia</option>
-          </select>
-        </label>
-        <label class="field"><span>Tipo</span>
-          <select name="type"><option value="">Todos</option></select>
-        </label>
-        <label class="field"><span>Coleção</span>
-          <select name="set"><option value="">Todas</option></select>
-        </label>
-        <label class="field"><span>Ordenar</span>
-          <select name="sort"><option value="">Padrão</option><option value="name">Nome (A–Z)</option></select>
-        </label>
-      </div>
-      <p class="filter-note small muted" hidden></p>
-    </form>
-    <div class="search-status" aria-live="polite"></div>
-    <div class="card-grid" role="list"></div>
-    <div class="search-more"></div>`;
+    <form class="lb-bar cs-bar" role="search" autocomplete="off">${barHtml()}</form>
+    <div class="cs-results">
+      <div class="card-grid" role="list"></div>
+      <div class="search-more"></div>
+    </div>`;
 
   const form = root.querySelector('form');
-  const input = form.elements.name;
-  const clearBtn = root.querySelector('.search-clear');
-  const statusEl = root.querySelector('.search-status');
   const grid = root.querySelector('.card-grid');
   const moreEl = root.querySelector('.search-more');
-  const note = root.querySelector('.filter-note');
+  const countEl = () => form.querySelector('.lb-count');
 
-  // Preenche os filtros com dados da própria API.
-  Api.types().then((types) => {
-    form.elements.type.insertAdjacentHTML('beforeend', types.map((t) => `<option>${esc(t)}</option>`).join(''));
+  // Expansões do idioma escolhido (vêm da própria TCGdex).
+  function loadSets() {
+    const l = f.lang;
+    Api.sets(l).then((list) => {
+      if (l !== f.lang) return;
+      sets = [...list].reverse();
+      const sel = form.querySelector('[data-f="set"]');
+      if (sel && !sel.closest('.pxs.is-open')) sel.innerHTML = setOptions();
+    }).catch(() => {});
+  }
+  loadSets();
+  function loadRarities() {
+    const l = f.lang;
+    Api.rarities(l).then((list) => {
+      if (l !== f.lang) return;
+      rars = (list || []).filter((r) => r && r !== 'None').sort((a, b) => a.localeCompare(b));
+      const sel = form.querySelector('[data-f="rar"]');
+      if (sel && !sel.closest('.pxs.is-open')) sel.innerHTML = rarOptions();
+    }).catch(() => {});
+  }
+  loadRarities();
+  Api.illustrators().then((list) => {
+    ills = (list || []).filter(Boolean).sort((a, b) => a.localeCompare(b));
+    const sel = form.querySelector('[data-f="ill"]');
+    if (sel && !sel.closest('.pxs.is-open')) sel.innerHTML = illOptions();
   }).catch(() => {});
-  Api.sets().then((sets) => {
-    const opts = [...sets].reverse().map((s) => `<option value="${esc(s.id)}">${esc(s.name.trim())}</option>`).join('');
-    form.elements.set.insertAdjacentHTML('beforeend', opts);
-  }).catch(() => {});
+
+  function syncClear() {
+    const clr = form.querySelector('[data-f-clear]');
+    const active = isActive();
+    clr.classList.toggle('is-idle', !active);
+    if (active) { clr.removeAttribute('tabindex'); clr.removeAttribute('aria-hidden'); } else { clr.setAttribute('tabindex', '-1'); clr.setAttribute('aria-hidden', 'true'); }
+  }
 
   form.addEventListener('submit', (e) => {
     e.preventDefault();
     clearTimeout(debounce);
-    readForm();
-    load(true);
+    reload();
   });
-
-  input.addEventListener('input', () => {
-    clearBtn.hidden = !input.value;
+  form.addEventListener('input', (e) => {
+    if (!e.target.matches('[data-f-q]')) return;
+    f.q = e.target.value.trim();
+    syncClear();
     clearTimeout(debounce);
-    debounce = setTimeout(() => { readForm(); load(true); }, 450);
+    debounce = setTimeout(reload, 450);
   });
-
-  clearBtn.addEventListener('click', () => {
-    input.value = '';
-    clearBtn.hidden = true;
-    input.focus();
-    readForm();
-    load(true);
-  });
-
   form.addEventListener('change', (e) => {
-    if (e.target === input) return;
-    // Restrição: Treinadores não têm tipo, então o filtro de tipo é desativado.
-    const typeSel = form.elements.type;
-    if (form.elements.category.value === 'Treinador') {
-      typeSel.value = '';
-      typeSel.disabled = true;
-      note.hidden = false;
-      note.textContent = 'Cartas de Treinador não têm tipo, por isso o filtro "Tipo" foi desativado.';
-    } else {
-      typeSel.disabled = false;
-      note.hidden = true;
-    }
-    readForm();
-    load(true);
+    const k = e.target.dataset?.f;
+    if (!k) return;
+    if (MULTI.includes(k)) f[k] = [...e.target.selectedOptions].map((o) => o.value).filter(Boolean);
+    else f[k] = e.target.value;
+    if (k === 'lang') { f.set = []; sets = []; f.rar = []; rars = []; form.querySelector('[data-f="set"]').innerHTML = ''; form.querySelector('[data-f="rar"]').innerHTML = ''; loadSets(); loadRarities(); }
+    syncClear();
+    reload();
+  });
+  form.addEventListener('click', (e) => {
+    if (!e.target.closest('[data-f-clear]')) return;
+    Object.assign(f, { q: '', cat: [], type: [], gen: [], set: [], rar: [], ill: [], show: [] });
+    form.innerHTML = barHtml();
+    reload();
   });
 
-  function readForm() {
-    state.name = input.value.trim();
-    state.category = form.elements.category.value;
-    state.type = form.elements.type.value;
-    state.set = form.elements.set.value;
-    state.sort = form.elements.sort.value;
+  // ---------- Resultados ----------
+  const owned = (c) => Collection.qtyOf(c.id, f.lang) > 0;
+  const onlyOwned = () => f.show.length === 1 && f.show[0] === 'have';
+  const onlyMissing = () => f.show.length === 1 && f.show[0] === 'missing';
+
+  // Cartas da própria coleção (filtro "tenho"), filtradas aqui mesmo.
+  function ownedList() {
+    const q = f.q.toLowerCase();
+    const seen = new Set();
+    const rows = Collection.all().filter((r) => {
+      if (r.lang !== f.lang || seen.has(r.id)) return false;
+      seen.add(r.id);
+      return (!q || r.name.toLowerCase().includes(q))
+        && (!f.set.length || f.set.includes(setOf(r.id)))
+        && (!f.cat.length || f.cat.includes(catPt.get(r.category)))
+        && (!f.type.length || (r.types || []).some((t) => f.type.includes(typePt.get(t))))
+        && (!f.gen.length || f.gen.includes(String(genOf(r))))
+        && (!f.rar.length || f.rar.includes(r.rarity))
+        && (!f.ill.length || f.ill.includes(r.illustrator));
+    });
+    return f.sort === 'name' ? rows.sort((x, y) => x.name.localeCompare(y.name)) : rows.sort((x, y) => (y.addedAt || 0) - (x.addedAt || 0));
   }
 
-  function resetFilters() {
-    form.reset();
-    form.elements.type.disabled = false;
-    note.hidden = true;
-    clearBtn.hidden = true;
-    readForm();
-    load(true);
-  }
-
-  async function load(reset) {
-    const my = ++reqId;
-    if (reset) {
-      state.page = 1;
-      state.items = [];
-      state.done = false;
+  // Busca na TCGdex até ter cartas suficientes para a página pedida (e uma a mais, para saber se há próxima).
+  // page = Infinity busca até o fim (botão "última página").
+  async function fill(page, my) {
+    const want = page * PER_PAGE + 1;
+    while (res.buf.length < want && !res.done) {
+      const type = f.type.map((t) => typeIn(t, f.lang)).filter(Boolean).join('|');
+      if (f.type.length && !type) { res.done = true; break; } // idioma sem tradução para os tipos
+      // Pedidos maiores quando a página está longe: o tamanho dobra enquanto o deslocamento continuar alinhado.
+      let per = CHUNK;
+      if (want - res.buf.length > CHUNK * 2) while (per < CHUNK * 32 && res.fetched % (per * 2) === 0) per *= 2;
+      const list = await Api.searchCards({
+        name: f.q, lang: f.lang, sort: f.sort, set: f.set.join('|'), type, illustrator: f.ill.join('|'), rarity: f.rar.join('|'),
+        category: f.cat.map((c) => catIn(c, f.lang)).filter(Boolean).join('|'),
+        page: res.fetched / per + 1, perPage: per,
+      });
+      if (my !== reqId) return;
+      res.fetched += list.length;
+      if (list.length < per) res.done = true;
+      res.buf.push(...list.filter((c) => (!f.gen.length || f.gen.includes(String(genOf(c)))) && (!onlyMissing() || !owned(c))));
     }
-    state.loading = true;
-    state.error = null;
+  }
+
+  async function goTo(page, scroll = false) {
+    const my = reqId;
+    const far = page === Infinity || page > Math.ceil(res.buf.length / PER_PAGE) + 1;
+    res.page = page === Infinity ? Math.max(1, Math.ceil(res.buf.length / PER_PAGE)) : page;
+    res.far = far && !res.done;
+    res.loading = true;
+    res.error = null;
     render();
+    if (scroll) root.querySelector('.cs-results').scrollIntoView({ block: 'start', behavior: 'smooth' });
     try {
-      const res = await Api.searchCards({ ...state, perPage: PER_PAGE });
-      if (my !== reqId) return; // resposta antiga: ignora
-      state.items = state.items.concat(res);
-      state.done = res.length < PER_PAGE;
+      await fill(page, my);
     } catch (err) {
       if (my !== reqId) return;
-      state.error = err.message;
+      res.error = err.message;
     }
-    state.loading = false;
+    if (my !== reqId) return;
+    res.loading = false;
+    res.far = false;
+    // Página além do fim (ou "última"): vai para a última que existe.
+    res.page = Math.max(1, Math.min(page, Math.ceil(res.buf.length / PER_PAGE)));
     render();
   }
 
-  function activeFilters() {
-    const f = [];
-    if (state.name) f.push(`nome contém "${state.name}"`);
-    if (state.category) f.push(state.category);
-    if (state.type) f.push(`tipo ${state.type}`);
-    if (state.set) f.push(form.elements.set.selectedOptions[0]?.textContent || state.set);
-    return f;
+  function reload() {
+    reqId++;
+    res = { buf: [], fetched: 0, done: false, loading: false, error: null, page: 1 };
+    if (onlyOwned()) { res.buf = ownedList(); res.done = true; }
+    goTo(1);
   }
 
   function tileHtml(c) {
-    const deck = mode === 'deck' ? getDeck() : null;
-    const qty = deck ? Rules.qtyOf(deck, c.id) : 0;
-    const reason = deck ? Rules.blockReason(deck, c) : null;
+    const qty = mode === 'deck' ? qtyFor(c, f.lang) : 0;
+    const reason = mode === 'deck' ? blockFor(c) : null;
     const busy = pending.has(c.id);
+    const have = mode === 'explore' ? Collection.qtyOf(c.id, f.lang) : 0;
     return `
       <article class="tile ${qty ? 'in-deck' : ''}" role="listitem" data-id="${esc(c.id)}" data-name="${esc(c.name)}">
         <button type="button" class="tile-img" data-action="open" aria-label="Ver detalhes de ${esc(c.name)}">
           <img loading="lazy" src="${esc(Api.image(c.image))}" alt="">
         </button>
         ${qty ? `<span class="qty-badge" aria-label="${qty} no deck">${qty}×</span>` : ''}
+        ${have ? `<span class="qty-badge owned-badge" aria-label="${have} na coleção" title="Na sua coleção">${have}×</span>` : ''}
         <div class="tile-foot">
           <span class="tile-name" title="${esc(c.name)}">${esc(c.name)}</span>
           ${mode === 'deck'
             ? `<button type="button" class="add-btn ${reason ? 'is-blocked' : ''}" data-action="add"
                  aria-label="Adicionar ${esc(c.name)} ao deck" aria-disabled="${!!reason || busy}" ${busy ? 'aria-busy="true"' : ''}
                  title="${esc(reason || 'Adicionar ao deck')}">${busy ? '<span class="spinner spinner-sm"></span>' : Icons.plus}</button>`
-            : ''}
+            : `<button type="button" class="add-btn" data-action="collect" aria-label="Adicionar ${esc(c.name)} à coleção"
+                 ${busy ? 'aria-busy="true"' : ''} title="Adicionar à coleção">${busy ? '<span class="spinner spinner-sm"></span>' : Icons.plus}</button>`}
         </div>
       </article>`;
   }
 
-  function render() {
-    const filters = activeFilters();
-    const filterChips = filters.length
-      ? `<span class="status-filters">${filters.map((f) => `<span class="chip">${esc(f)}</span>`).join('')}
-           <button type="button" class="link-btn" data-action="reset">Limpar filtros</button></span>`
-      : '';
+  const pageItems = () => (res.far ? [] : res.buf.slice((res.page - 1) * PER_PAGE, res.page * PER_PAGE));
 
-    if (state.error && !state.items.length) {
-      statusEl.innerHTML = '';
+  // Paginação: ‹ 1 2 3 … › — sem total conhecido, as páginas aparecem conforme a busca avança.
+  function pagerHtml() {
+    const known = Math.max(1, Math.ceil(res.buf.length / PER_PAGE));
+    const last = res.done ? known : known + 1; // +1: existe pelo menos mais uma página
+    if (last <= 1) return '';
+    const cur = res.page;
+    const nums = [...new Set([1, cur - 2, cur - 1, cur, cur + 1, cur + 2, res.done ? last : 0])]
+      .filter((n) => n >= 1 && n <= Math.min(last, known)).sort((a, b) => a - b);
+    let prev = 0;
+    const parts = [];
+    nums.forEach((n) => {
+      if (n - prev > 1) parts.push('<span class="pager-gap" aria-hidden="true">…</span>');
+      parts.push(`<button type="button" class="pager-btn ${n === cur ? 'is-on' : ''}" data-page="${n}" ${n === cur ? 'aria-current="page"' : ''} aria-label="Página ${n}">${n}</button>`);
+      prev = n;
+    });
+    if (!res.done) parts.push('<span class="pager-gap" aria-hidden="true">…</span>');
+    return `<nav class="pager" aria-label="Páginas">
+      <button type="button" class="pager-btn" data-page="1" ${cur <= 1 ? 'disabled' : ''} title="Primeira página" aria-label="Primeira página">${PixelIcons.icon('first')}</button>
+      <button type="button" class="pager-btn" data-page="${cur - 1}" ${cur <= 1 ? 'disabled' : ''} title="Página anterior" aria-label="Página anterior">${PixelIcons.icon('left')}</button>
+      ${parts.join('')}
+      <button type="button" class="pager-btn" data-page="${cur + 1}" ${cur >= last ? 'disabled' : ''} title="Próxima página" aria-label="Próxima página">${PixelIcons.icon('right')}</button>
+      <button type="button" class="pager-btn" data-page="last" ${res.done && cur >= last ? 'disabled' : ''} title="Última página" aria-label="Última página">${PixelIcons.icon('last')}</button>
+      <form class="pager-go" data-pager-go>
+        <label><span>Ir para</span><input type="number" min="1" ${res.done ? `max="${last}"` : ''} inputmode="numeric" value="${cur}" aria-label="Número da página"></label>
+        <button type="submit" class="pager-btn">Ir</button>
+      </form>
+    </nav>`;
+  }
+
+  function render() {
+    const items = pageItems();
+    const n = res.buf.length;
+    countEl().innerHTML = res.far ? 'Buscando as páginas…' : res.loading && !items.length ? 'Buscando cartas…'
+      : `<span><strong>${n}${res.done ? '' : '+'}</strong> ${n === 1 && res.done ? 'carta' : 'cartas'}</span>`;
+
+    if (res.error && !items.length) {
       grid.innerHTML = '';
       moreEl.innerHTML = `
         <div class="empty">
           ${Icons.alert}
           <p><strong>Não conseguimos buscar as cartas.</strong></p>
-          <p class="muted">${esc(state.error)}</p>
+          <p class="muted">${esc(res.error)}</p>
           <button type="button" class="btn btn-ghost" data-action="retry">${Icons.refresh} Tentar novamente</button>
         </div>`;
       return;
     }
-
-    if (state.loading && !state.items.length) {
-      statusEl.innerHTML = `<span class="muted">Buscando cartas…</span>`;
-      grid.innerHTML = Array.from({ length: 12 }, () => '<div class="tile skeleton" aria-hidden="true"><div class="tile-img"></div><div class="tile-foot"><span></span></div></div>').join('');
+    if (res.loading && !items.length) {
+      grid.innerHTML = `<div class="cs-loading">${Loader.html('Buscando cartas')}</div>`;
       moreEl.innerHTML = '';
       return;
     }
-
-    if (!state.items.length) {
-      statusEl.innerHTML = filterChips;
+    if (!items.length) {
       grid.innerHTML = '';
       moreEl.innerHTML = `
         <div class="empty">
           ${Icons.search}
           <p><strong>Nenhuma carta encontrada.</strong></p>
-          <p class="muted">Confira a grafia do nome (as cartas estão em português) ou remova alguns filtros.</p>
-          ${filters.length ? `<button type="button" class="btn btn-ghost" data-action="reset">${Icons.filterOff} Limpar filtros</button>` : ''}
+          <p class="muted">${onlyOwned() ? 'Nenhuma carta da sua coleção combina com esses filtros.' : 'Confira a grafia do nome (no idioma escolhido) ou remova alguns filtros.'}</p>
+          ${isActive() ? `<button type="button" class="btn btn-ghost" data-f-clear>${Icons.filterOff} Limpar filtros</button>` : ''}
         </div>`;
       return;
     }
-
-    const count = state.items.length;
-    statusEl.innerHTML = `<span><strong>${count}</strong> ${count === 1 ? 'carta' : 'cartas'}${state.done ? '' : ' carregadas'}</span>${filterChips}`;
-    grid.innerHTML = state.items.map(tileHtml).join('');
-
-    if (state.error) {
-      moreEl.innerHTML = `<p class="muted small">${esc(state.error)}</p><button type="button" class="btn btn-ghost" data-action="retry">${Icons.refresh} Tentar novamente</button>`;
-    } else if (state.loading) {
-      moreEl.innerHTML = `<button type="button" class="btn btn-ghost" disabled><span class="spinner spinner-sm"></span> Carregando…</button>`;
-    } else if (!state.done) {
-      moreEl.innerHTML = `<button type="button" class="btn btn-ghost" data-action="more">Carregar mais cartas</button>`;
-    } else {
-      moreEl.innerHTML = `<p class="muted small">Fim dos resultados.</p>`;
-    }
+    grid.innerHTML = items.map(tileHtml).join('');
+    moreEl.innerHTML = res.error
+      ? `<p class="muted small">${esc(res.error)}</p><button type="button" class="btn btn-ghost" data-action="retry">${Icons.refresh} Tentar novamente</button>`
+      : pagerHtml();
   }
 
   // Atualiza só os botões/quantidades, sem refazer a busca.
   function refresh() {
-    if (!state.items.length) return;
+    if (!res.buf.length) return;
     const active = document.activeElement;
     const focusTile = active?.closest?.('.tile')?.dataset.id;
     const focusAction = active?.dataset?.action;
-    const byId = new Map(state.items.map((c) => [c.id, c]));
+    const byId = new Map(pageItems().map((c) => [c.id, c]));
     grid.querySelectorAll('.tile[data-id]').forEach((tile) => {
       const c = byId.get(tile.dataset.id);
       if (c) tile.outerHTML = tileHtml(c);
@@ -236,23 +314,49 @@ function createCardSearch(root, { mode = 'explore', getDeck, onAdd, onOpen }) {
     }
   }
 
-  root.addEventListener('click', async (e) => {
+  root.querySelector('.cs-results').addEventListener('click', async (e) => {
+    if (e.target.closest('[data-f-clear]')) {
+      Object.assign(f, { q: '', cat: [], type: [], gen: [], set: [], rar: [], ill: [], show: [] });
+      form.innerHTML = barHtml();
+      return reload();
+    }
+    const pg = e.target.closest('[data-page]');
+    if (pg) {
+      const n = pg.dataset.page === 'last' ? Infinity : +pg.dataset.page;
+      if (n >= 1 && n !== res.page && !res.loading) goTo(n, true);
+      return;
+    }
     const btn = e.target.closest('[data-action]');
     if (!btn) return;
     const action = btn.dataset.action;
-    if (action === 'reset') return resetFilters();
-    if (action === 'retry') return load(!state.items.length);
-    if (action === 'more') { state.page++; return load(false); }
+    if (action === 'retry') return goTo(res.page);
 
     const tile = btn.closest('.tile');
-    const card = state.items.find((c) => c.id === tile?.dataset.id);
+    const card = res.buf.find((c) => c.id === tile?.dataset.id);
     if (!card) return;
 
-    if (action === 'open') return onOpen?.(card);
+    if (action === 'open') return onOpen?.(card, f.lang, pageItems().map((c) => ({ id: c.id, name: c.name, lang: f.lang })));
+
+    if (action === 'collect') {
+      if (pending.has(card.id)) return;
+      pending.add(card.id);
+      refresh();
+      try {
+        const full = await Api.card(card.id, f.lang);
+        Collection.add(CardDetail.toEntry(full), f.lang);
+        UI.toast(`"${full.name}" adicionada à coleção.`, { type: 'success', timeout: 2000 });
+      } catch (err) {
+        UI.toast(err.message, { type: 'error' });
+      } finally {
+        pending.delete(card.id);
+        refresh();
+      }
+      return;
+    }
 
     if (action === 'add') {
       if (pending.has(card.id)) return;
-      const reason = Rules.blockReason(getDeck(), card);
+      const reason = blockFor(card);
       if (reason) {
         UI.toast(reason, { type: 'warn' });
         return;
@@ -260,7 +364,7 @@ function createCardSearch(root, { mode = 'explore', getDeck, onAdd, onOpen }) {
       pending.add(card.id);
       refresh();
       try {
-        await onAdd(card);
+        await onAdd(card, f.lang);
       } finally {
         pending.delete(card.id);
         refresh();
@@ -268,12 +372,37 @@ function createCardSearch(root, { mode = 'explore', getDeck, onAdd, onOpen }) {
     }
   });
 
+  // "Ir para" página N.
+  root.querySelector('.cs-results').addEventListener('submit', (e) => {
+    if (!e.target.matches('[data-pager-go]')) return;
+    e.preventDefault();
+    const n = Math.floor(+e.target.querySelector('input').value);
+    if (n >= 1 && n !== res.page && !res.loading) goTo(n, true);
+  });
+
   // Imagem que falhar vira um verso de carta genérico.
   grid.addEventListener('error', (e) => {
     if (e.target.tagName === 'IMG') e.target.closest('.tile-img')?.classList.add('img-missing');
   }, true);
 
-  load(true);
+  function fitPage() {
+    const cols = getComputedStyle(grid).gridTemplateColumns.split(' ').filter(Boolean).length || 1;
+    const per = cols * Math.max(1, Math.round(pageBase / cols));
+    if (per === PER_PAGE) return false;
+    const first = (res.page - 1) * PER_PAGE; // continua mostrando a mesma primeira carta
+    PER_PAGE = per;
+    res.page = Math.floor(first / PER_PAGE) + 1;
+    return true;
+  }
+  const ro = new ResizeObserver(() => {
+    if (!grid.isConnected) { ro.disconnect(); return; } // tela fechada
+    if (!fitPage() || res.loading) return;
+    if (res.buf.length < res.page * PER_PAGE + 1 && !res.done) goTo(res.page); else render();
+  });
+  ro.observe(grid);
+  fitPage();
 
-  return { refresh, focus: () => input.focus() };
+  reload();
+
+  return { refresh, focus: () => form.querySelector('[data-f-q]')?.focus() };
 }

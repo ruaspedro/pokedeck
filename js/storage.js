@@ -1,50 +1,79 @@
-// Persistência dos decks no navegador (localStorage).
+// Decks do usuário logado. Ficam no banco local (Db, store "decks"), separados por usuário.
+// As telas usam uma interface síncrona: os decks são carregados em memória no login (Store.init)
+// e cada alteração é gravada no banco em segundo plano.
 const Store = (() => {
-  const KEY = 'pokedeckt:decks';
-  const OLD_KEY = 'deckforge:decks'; // nome antigo do projeto
+  const LEGACY_KEYS = ['pokedeckt:decks', 'deckforge:decks']; // versões antigas (localStorage)
+  let userId = null;
+  let cache = new Map();
 
-  // Migra decks salvos com o nome antigo para a chave nova.
-  try {
-    const old = localStorage.getItem(OLD_KEY);
-    if (old && !localStorage.getItem(KEY)) localStorage.setItem(KEY, old);
-    localStorage.removeItem(OLD_KEY);
-  } catch { /* armazenamento indisponível */ }
+  const persist = (deck) => Db.put('decks', { ...deck, userId }).catch(fail);
+  const drop = (id) => Db.remove('decks', id).catch(fail);
+  function fail() {
+    UI.toast('Não foi possível salvar no banco local deste navegador.', { type: 'error' });
+  }
 
-  function all() {
-    try {
-      const decks = JSON.parse(localStorage.getItem(KEY)) || [];
-      return decks.sort((a, b) => b.updatedAt - a.updatedAt);
-    } catch {
-      return [];
+  // Decks salvos antes das contas existirem passam para o primeiro usuário que entrar.
+  async function migrateLegacy() {
+    for (const key of LEGACY_KEYS) {
+      let old = null;
+      try { old = JSON.parse(localStorage.getItem(key)); } catch { /* ignora */ }
+      if (Array.isArray(old) && old.length) {
+        for (const deck of old) {
+          if (!cache.has(deck.id)) {
+            cache.set(deck.id, deck);
+            await Db.put('decks', { ...deck, userId });
+          }
+        }
+      }
+      try { localStorage.removeItem(key); } catch { /* ignora */ }
     }
   }
 
-  function saveAll(decks) {
-    localStorage.setItem(KEY, JSON.stringify(decks));
+  async function init(uid) {
+    userId = uid;
+    const rows = await Db.allBy('decks', 'userId', uid);
+    cache = new Map(rows.map(({ userId: _u, ...deck }) => [deck.id, deck]));
+    await migrateLegacy();
   }
 
-  const get = (id) => all().find((d) => d.id === id) || null;
+  // Decks de outro usuário (somente leitura, para ver o perfil de amigos).
+  async function ofUser(uid) {
+    if (uid === userId) return all();
+    const rows = await Db.allBy('decks', 'userId', uid);
+    return rows.map(({ userId: _u, ...d }) => d).sort((a, b) => b.updatedAt - a.updatedAt);
+  }
+
+  const all = () => [...cache.values()].map((d) => structuredClone(d)).sort((a, b) => b.updatedAt - a.updatedAt);
+  const get = (id) => (cache.has(id) ? structuredClone(cache.get(id)) : null);
 
   function upsert(deck) {
-    const decks = all().filter((d) => d.id !== deck.id);
-    decks.push({ ...deck, updatedAt: Date.now() });
-    saveAll(decks);
+    const saved = { ...structuredClone(deck), updatedAt: Date.now() };
+    cache.set(saved.id, saved);
+    persist(saved);
   }
 
   // Copia preços para as cartas de um deck salvo sem mudar a data de atualização.
   function patchPrices(id, cards) {
-    const decks = all();
-    const deck = decks.find((d) => d.id === id);
+    const deck = cache.get(id);
     if (!deck) return;
     const byId = new Map(cards.map((c) => [c.id, c]));
     deck.cards.forEach((c) => {
       if (c.price === undefined && byId.get(c.id)?.price !== undefined) c.price = byId.get(c.id).price;
     });
-    saveAll(decks);
+    persist(deck);
+  }
+
+  // Muda campos do deck salvo (ex.: visibilidade) sem mexer na data de atualização.
+  function patch(id, fields) {
+    const deck = cache.get(id);
+    if (!deck) return;
+    Object.assign(deck, fields);
+    persist(deck);
   }
 
   function remove(id) {
-    saveAll(all().filter((d) => d.id !== id));
+    cache.delete(id);
+    drop(id);
   }
 
   const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
@@ -52,12 +81,13 @@ const Store = (() => {
   function create(name) {
     const now = Date.now();
     const deck = { id: newId(), name, cards: [], createdAt: now, updatedAt: now };
-    saveAll([...all(), deck]);
-    return deck;
+    cache.set(deck.id, deck);
+    persist(deck);
+    return structuredClone(deck);
   }
 
   function duplicate(id) {
-    const source = get(id);
+    const source = cache.get(id);
     if (!source) return null;
     const now = Date.now();
     const copy = {
@@ -67,14 +97,16 @@ const Store = (() => {
       createdAt: now,
       updatedAt: now,
     };
-    saveAll([...all(), copy]);
-    return copy;
+    cache.set(copy.id, copy);
+    persist(copy);
+    return structuredClone(copy);
   }
 
   // Restaura um deck exatamente como era (usado no "Desfazer").
   function restore(deck) {
-    saveAll([...all().filter((d) => d.id !== deck.id), deck]);
+    cache.set(deck.id, structuredClone(deck));
+    persist(deck);
   }
 
-  return { all, get, upsert, patchPrices, remove, create, duplicate, restore };
+  return { init, ofUser, all, get, upsert, patch, patchPrices, remove, create, duplicate, restore };
 })();

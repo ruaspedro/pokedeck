@@ -1,251 +1,405 @@
-// Tela de edição de deck: busca de cartas à esquerda, deck à direita.
-function EditorView(root, deckId) {
+// Editor de deck (#/deck/:id) e de lista (#/list/:id), no mesmo formato:
+// à esquerda as cartas escolhidas (com os filtros da coleção) e "Adicionar cartas" (abre a busca num modal);
+// à direita as métricas, sempre relativas aos filtros: cartas na coleção / cartas filtradas e o valor delas.
+// Lista: sem limite de cartas, sem regras e sem a divisão Pokémon/Treinador/Energia.
+function EditorView(root, id, kind = 'deck') {
   const { esc } = UI;
-  const saved = Store.get(deckId);
+  const isList = kind === 'list';
+  const { TYPE_NAMES, typePt, CAT_NAMES, catPt, GEN_TOP, genOf, setOf } = CardFilters;
+  const S = isList
+    ? { get: (i) => Lists.get(i), save: (d) => Lists.save(d), patch: (i, f) => Lists.patch(i, f), remove: (i) => Lists.remove(i), back: '#/perfil/lists', backLabel: 'Minhas listas', noun: 'lista' }
+    : { get: (i) => Store.get(i), save: (d) => Store.upsert(d), patch: (i, f) => Store.patch(i, f), remove: (i) => Store.remove(i), back: '#/perfil/decks', backLabel: 'Meus decks', noun: 'deck' };
+  const saved = S.get(id);
 
   if (!saved) {
     root.innerHTML = `
       <section class="page"><div class="empty empty-hero">
-        ${Icons.alert}<h2>Deck não encontrado</h2>
+        ${Icons.alert}<h2>${isList ? 'Lista não encontrada' : 'Deck não encontrado'}</h2>
         <p class="muted">Ele pode ter sido excluído ou criado em outro navegador.</p>
-        <a class="btn btn-primary" href="#/">${Icons.back} Voltar para Meus decks</a>
+        <a class="btn btn-primary" href="${S.back}">${Icons.back} ${S.backLabel}</a>
       </div></section>`;
     return {};
   }
 
   let deck = structuredClone(saved);
+  deck.cards.forEach((c) => { c.qty ||= 1; });
   let dirty = false;
-  let tab = 'search';
   let rates = null;
+  let adder = null; // busca de cartas aberta no modal "Adicionar cartas"
+  const dismissed = new Set(); // avisos fechados (enquanto o editor estiver aberto)
+  const f = { q: '', cat: [], type: [], gen: [], set: [], ill: [], lang: [], show: [], sort: '' };
+  const MULTI = ['cat', 'type', 'gen', 'set', 'ill', 'lang', 'show'];
+
+  const langOf = (c) => c.lang || 'pt';
+  const keyOf = (c) => `${langOf(c)}|${c.id}`;
+  const ownedOf = (c) => Collection.qtyOf(c.id, langOf(c));
+  const unit = (c) => Prices.unitBRL(c.price, rates);
+  const total = () => deck.cards.reduce((n, c) => n + c.qty, 0);
 
   root.innerHTML = `
-    <section class="editor" data-tab="search">
+    <section class="editor ${isList ? 'is-list' : ''}">
       <div class="editor-head">
-        <a class="btn btn-ghost btn-sm" href="#/">${Icons.back} Meus decks</a>
-        <div class="deck-name-wrap">
-          <label for="deck-name" class="sr-only">Nome do deck</label>
-          <input id="deck-name" class="deck-name" type="text" maxlength="40" value="${esc(deck.name)}" placeholder="Nome do deck">
-          <span class="deck-name-icon" aria-hidden="true">${Icons.edit}</span>
-          <span class="field-error deck-name-error" aria-live="polite"></span>
+        <div class="editor-head-main">
+          <a class="btn btn-ghost btn-sm" href="${S.back}">${Icons.back} ${S.backLabel}</a>
+          <div class="deck-name-wrap">
+            <label for="deck-name" class="sr-only">Nome ${isList ? 'da lista' : 'do deck'}</label>
+            <input id="deck-name" class="deck-name" type="text" maxlength="40" value="${esc(deck.name)}" placeholder="Nome ${isList ? 'da lista' : 'do deck'}">
+            <span class="deck-name-icon" aria-hidden="true">${Icons.edit}</span>
+            <span class="field-error deck-name-error" aria-live="polite"></span>
+          </div>
         </div>
-        <span class="save-state" aria-live="polite"></span>
         <div class="editor-actions">
           <button type="button" class="btn btn-ghost btn-sm" data-action="export">${Icons.list} <span class="hide-sm">Copiar lista</span></button>
-          <button type="button" class="btn btn-primary btn-sm" data-action="save" title="Salvar (Ctrl+S)">${Icons.save} <span class="save-label">Salvar</span></button>
+          <button type="button" class="btn btn-primary btn-sm btn-save" data-action="save" title="Salvar (Ctrl+S)">${Icons.save} <span class="save-label">Salvar</span></button>
+          <button type="button" class="btn btn-ghost btn-sm editor-gear" data-action="deck-settings" title="Configurações ${isList ? 'da lista' : 'do deck'}" aria-label="Configurações ${isList ? 'da lista' : 'do deck'}">${PixelIcons.icon('cog')}</button>
         </div>
-      </div>
-
-      <div class="editor-tabs" role="tablist" aria-label="Seções do editor">
-        <button type="button" role="tab" data-tab="search" aria-selected="true">${Icons.search} Buscar cartas</button>
-        <button type="button" role="tab" data-tab="deck" aria-selected="false">${Icons.layers} Deck <span class="tab-count"></span></button>
       </div>
 
       <div class="editor-body">
-        <section class="pane search-pane" aria-label="Buscar cartas"></section>
-        <aside class="pane deck-pane" aria-label="Cartas do deck"></aside>
+        <section class="pane search-pane deck-main" aria-label="Cartas ${isList ? 'da lista' : 'do deck'}">
+          <form class="lb-bar cs-bar ed-bar" autocomplete="off"></form>
+          <div class="ed-results"></div>
+        </section>
+        <aside class="pane deck-pane" aria-label="Métricas"></aside>
       </div>
     </section>`;
 
-  const editorEl = root.querySelector('.editor');
   const nameInput = root.querySelector('#deck-name');
   const nameError = root.querySelector('.deck-name-error');
-  const saveState = root.querySelector('.save-state');
   const saveBtn = root.querySelector('[data-action="save"]');
   const deckPane = root.querySelector('.deck-pane');
-  const tabCount = root.querySelector('.tab-count');
-
-  const search = createCardSearch(root.querySelector('.search-pane'), {
-    mode: 'deck',
-    getDeck: () => deck,
-    onAdd: addFromSearch,
-    onOpen: (card) => openDetail(card.id, card.name),
-  });
+  const bar = root.querySelector('.ed-bar');
+  const results = root.querySelector('.ed-results');
 
   // ---------- Estado "salvo / não salvo" ----------
   function setDirty(v) {
     dirty = v;
-    saveState.className = `save-state ${dirty ? 'is-dirty' : 'is-saved'}`;
-    saveState.innerHTML = dirty ? '<span class="dot"></span> Alterações não salvas' : `${Icons.check} Tudo salvo`;
     saveBtn.disabled = !dirty;
+    saveBtn.title = dirty ? 'Salvar (Ctrl+S) — há alterações não salvas' : 'Tudo salvo';
   }
 
-  // ---------- Operações no deck ----------
-  async function addFromSearch(card) {
+  // ---------- Operações ----------
+  async function addFromSearch(card, lang = 'pt') {
     try {
-      const detail = await Api.card(card.id);
-      addEntry(CardDetail.toEntry(detail));
+      const detail = await Api.card(card.id, lang);
+      addEntry(CardDetail.toEntry(detail), lang);
     } catch (err) {
       UI.toast(`Não foi possível adicionar "${card.name}": ${err.message}`, { type: 'error' });
     }
   }
 
-  function addEntry(entry) {
-    const check = Rules.canAdd(deck, entry);
-    if (!check.ok) {
-      UI.toast(check.reason, { type: 'warn' });
-      return false;
+  function addEntry(entry, lang = 'pt') {
+    if (!isList) {
+      const check = Rules.canAdd(deck, entry);
+      if (!check.ok) { UI.toast(check.reason, { type: 'warn' }); return false; }
     }
-    const existing = deck.cards.find((c) => c.id === entry.id);
-    existing ? existing.qty++ : deck.cards.push({ ...entry, qty: 1 });
-    changed(entry.id);
-    if (Rules.total(deck) === Rules.DECK_SIZE) {
+    const key = keyOf({ id: entry.id, lang: isList ? lang : 'pt' });
+    const existing = deck.cards.find((c) => keyOf(c) === key);
+    if (existing) existing.qty++;
+    else deck.cards.push({ ...entry, ...(isList ? { lang } : {}), qty: 1 });
+    changed(key);
+    if (!isList && total() === Rules.DECK_SIZE) {
       UI.toast(Rules.isReady(deck) ? 'Deck completo com 60 cartas! Não esqueça de salvar.' : 'Deck com 60 cartas. Confira os avisos antes de salvar.', { type: Rules.isReady(deck) ? 'success' : 'warn' });
     }
     return true;
   }
 
-  function removeOne(id) {
-    const entry = deck.cards.find((c) => c.id === id);
+  function removeOne(key) {
+    const entry = deck.cards.find((c) => keyOf(c) === key);
     if (!entry) return;
-    if (entry.qty > 1) {
-      entry.qty--;
-      changed(id);
-    } else {
-      removeAll(id);
-    }
+    if (entry.qty > 1) { entry.qty--; changed(key); } else removeAll(key);
   }
 
-  function removeAll(id) {
-    const index = deck.cards.findIndex((c) => c.id === id);
+  function removeAll(key) {
+    const index = deck.cards.findIndex((c) => keyOf(c) === key);
     if (index < 0) return;
     const [entry] = deck.cards.splice(index, 1);
     changed();
-    UI.toast(`${entry.qty}× "${entry.name}" removida do deck.`, {
+    UI.toast(`${entry.qty}× "${entry.name}" removida ${isList ? 'da lista' : 'do deck'}.`, {
       action: {
         label: 'Desfazer',
         onClick: () => {
-          if (Rules.total(deck) + entry.qty > Rules.DECK_SIZE) {
+          if (!isList && total() + entry.qty > Rules.DECK_SIZE) {
             UI.toast('Não dá para desfazer: o deck passaria de 60 cartas.', { type: 'warn' });
             return;
           }
           deck.cards.splice(Math.min(index, deck.cards.length), 0, entry);
-          changed(entry.id);
+          changed(keyOf(entry));
         },
       },
       timeout: 6000,
     });
   }
 
-  function changed(highlightId) {
+  function changed(highlight) {
     setDirty(true);
-    renderDeck(highlightId);
-    search.refresh();
+    renderAll(highlight);
+    adder?.refresh();
   }
 
-  // ---------- Painel do deck ----------
-  function renderDeck(highlightId) {
-    const n = Rules.total(deck);
-    const byCat = Rules.countByCategory(deck);
-    const issues = Rules.validate(deck);
-    const pct = Math.min(100, Math.round((n / Rules.DECK_SIZE) * 100));
-    const full = n === Rules.DECK_SIZE;
-    tabCount.textContent = `${n}/${Rules.DECK_SIZE}`;
+  // ---------- Filtros ----------
+  const isActive = () => !!f.q || !!f.liked || MULTI.some((k) => f[k].length);
+  const opt = (v, label, cur) => `<option value="${esc(v)}" ${String(v) === String(cur) ? 'selected' : ''}>${esc(label)}</option>`;
+  const mopt = (v, label, list) => `<option value="${esc(v)}" ${list.includes(String(v)) ? 'selected' : ''}>${esc(label)}</option>`;
 
-    const groups = Rules.CATEGORIES.map((cat) => {
-      const cards = deck.cards.filter((c) => c.category === cat).sort((a, b) => a.name.localeCompare(b.name, 'pt'));
-      if (!cards.length) return '';
-      return `
-        <section class="deck-group">
-          <h3>${esc(cat)} <span class="muted">${byCat[cat]}</span></h3>
-          <ul>${cards.map((c) => rowHtml(c, c.id === highlightId)).join('')}</ul>
-        </section>`;
-    }).join('');
-
-    deckPane.innerHTML = `
-      <div class="deck-summary">
-        <div class="counter ${full ? 'is-full' : ''}" aria-live="polite" aria-atomic="true">
-          <span class="counter-num">${n}</span><span class="counter-max">/${Rules.DECK_SIZE}</span>
-          <span class="counter-label">cartas</span>
-        </div>
-        <div class="meter ${full ? 'is-full' : ''}" role="progressbar" aria-valuemin="0" aria-valuemax="${Rules.DECK_SIZE}" aria-valuenow="${n}" aria-label="Progresso do deck">
-          <span style="width:${pct}%"></span>
-        </div>
-        <div class="cat-split">
-          ${Rules.CATEGORIES.map((cat) => `<div><strong>${byCat[cat]}</strong><span>${esc(cat)}</span></div>`).join('')}
-        </div>
-        ${valueHtml()}
-      </div>
-      ${issues.length
-        ? `<ul class="issues" aria-label="Avisos do deck">${issues.map((i) => `<li class="issue issue-${i.level}">${i.level === 'error' ? Icons.alert : Icons.info}<span>${esc(i.msg)}</span></li>`).join('')}</ul>`
-        : `<p class="issue issue-ok">${Icons.check}<span>Deck válido e pronto para jogar!</span></p>`}
-      ${groups || `
-        <div class="empty empty-sm">
-          ${Icons.layers}
-          <p><strong>Seu deck está vazio.</strong></p>
-          <p class="muted small">Use a busca e clique em <span class="kbd">+</span> para adicionar cartas.</p>
-        </div>`}`;
-
-    if (highlightId) {
-      deckPane.querySelector(`.deck-row[data-id="${CSS.escape(highlightId)}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-    }
+  function setOptions() {
+    const seen = new Map();
+    deck.cards.forEach((c) => { const s = setOf(c.id); if (!seen.has(s)) seen.set(s, c.setName || s); });
+    return [...seen].map(([s, name]) => mopt(s, name, f.set)).join('');
   }
+  const langs = () => [...new Set(deck.cards.map(langOf))];
 
-  // Valor estimado do deck somando o preço de mercado de cada cópia.
-  function valueHtml() {
-    if (!deck.cards.length) return '';
-    const v = Prices.deckValue(deck, rates);
-    const main = v.total != null ? Prices.money(v.total) : Prices.money(v.eur, 'EUR');
-    const notes = [];
-    if (v.pending) notes.push(`carregando preço de ${v.pending}`);
-    if (v.missing) notes.push(`${v.missing} sem preço`);
+  function barHtml() {
+    const active = isActive();
     return `
-      <div class="deck-value" title="Soma do preço de mercado (Cardmarket/TCGplayer) de cada cópia, convertido para reais.">
-        <span class="deck-value-label">Valor estimado</span>
-        <strong>${v.pending && !v.total && !v.eur ? '…' : `≈ ${main}`}</strong>
-        ${notes.length ? `<span class="muted small">${notes.join(' · ')}</span>` : ''}
+      <div class="lb-top">
+        <span class="lb-count"></span>
+        <button type="button" class="lb-clear ${active ? '' : 'is-idle'}" data-f-clear ${active ? '' : 'tabindex="-1" aria-hidden="true"'}>${Icons.x} Limpar filtros</button>
+        <button type="button" class="btn btn-primary btn-sm ed-add" data-action="add-cards">${Icons.plus} Adicionar cartas</button>
+      </div>
+      <label class="lb-search">${PixelIcons.icon('search')}<input type="search" data-f-q value="${esc(f.q)}" placeholder="Buscar ${isList ? 'na lista' : 'no deck'}" aria-label="Buscar pelo nome"></label>
+      <div class="lb-filters">
+        ${isList ? `<select class="lb-filter" multiple data-f="lang" data-label="Idioma" aria-label="Idioma">${langs().map((l) => mopt(l, Api.LANGS[l] || l, f.lang)).join('')}</select>` : ''}
+        <select class="lb-filter" multiple data-f="cat" data-label="Categoria" aria-label="Categoria">${Object.keys(CAT_NAMES).map((c) => mopt(c, c, f.cat)).join('')}</select>
+        <select class="lb-filter" multiple data-f="type" data-label="Tipo" aria-label="Tipo">${Object.keys(TYPE_NAMES).map((t) => mopt(t, t, f.type)).join('')}</select>
+        <select class="lb-filter" multiple data-f="gen" data-label="Geração" aria-label="Geração">${GEN_TOP.map((_, i) => mopt(String(i + 1), `Geração ${i + 1}`, f.gen)).join('')}</select>
+        <select class="lb-filter" multiple data-f="set" data-label="Expansão" aria-label="Expansão">${setOptions()}</select>
+        <select class="lb-filter" multiple data-f="ill" data-label="Ilustrador" aria-label="Ilustrador">${[...new Set([...f.ill, ...deck.cards.map((c) => c.illustrator).filter(Boolean)])].sort((a, b) => a.localeCompare(b)).map((n) => mopt(n, n, f.ill)).join('')}</select>
+        <select class="lb-filter" multiple data-f="show" data-label="Coleção" aria-label="Coleção">${mopt('have', 'tenho', f.show)}${mopt('missing', 'não tenho', f.show)}</select>
+        <select class="lb-filter lb-sort" data-f="sort" data-static="Ordem" aria-label="Ordenar">${opt('', 'padrão', f.sort)}${opt('name', 'nome (A–Z)', f.sort)}${opt('expensive', 'mais caras', f.sort)}${opt('cheap', 'mais baratas', f.sort)}${opt('qty', 'mais cópias', f.sort)}</select>
+        <button type="button" class="lb-like ${f.liked ? 'is-on' : ''}" data-f-liked aria-pressed="${!!f.liked}" title="Só as cartas que curti">${PixelIcons.icon('heart')}</button>
       </div>`;
   }
 
-  function rowHtml(c, highlight) {
-    const reason = Rules.canAdd(deck, c);
-    const unit = Prices.short(c.price, rates);
-    const sub = [c.setName, c.stage || c.trainerType || (c.energyType === 'Normal' ? 'Básica' : c.energyType), unit && `${unit} un.`].filter(Boolean).join(' · ');
-    return `
-      <li class="deck-row ${highlight ? 'flash' : ''}" data-id="${esc(c.id)}">
-        <button type="button" class="row-main" data-action="detail" title="Ver detalhes de ${esc(c.name)}">
-          <span class="row-thumb"><img src="${esc(Api.image(c.image))}" alt="" loading="lazy"></span>
-          <span class="row-text">
-            <span class="row-name">${esc(c.name)}</span>
-            <span class="row-sub">${esc(sub)}</span>
-          </span>
-        </button>
-        <div class="stepper" role="group" aria-label="Quantidade de ${esc(c.name)}">
-          <button type="button" data-action="dec" aria-label="Remover uma cópia">${Icons.minus}</button>
-          <output>${c.qty}</output>
-          <button type="button" data-action="inc" aria-label="Adicionar uma cópia" aria-disabled="${!reason.ok}" title="${esc(reason.ok ? 'Adicionar uma cópia' : reason.reason)}">${Icons.plus}</button>
-        </div>
-        <button type="button" class="icon-btn icon-btn-danger" data-action="remove" aria-label="Remover todas as cópias de ${esc(c.name)}" title="Remover do deck">${Icons.trash}</button>
-      </li>`;
+  function filtered() {
+    const q = f.q.toLowerCase();
+    const rows = deck.cards.filter((c) => {
+      const own = ownedOf(c);
+      return (!q || c.name.toLowerCase().includes(q))
+        && (!f.lang.length || f.lang.includes(langOf(c)))
+        && (!f.cat.length || f.cat.includes(catPt.get(c.category)))
+        && (!f.type.length || (c.types || []).some((t) => f.type.includes(typePt.get(t))))
+        && (!f.gen.length || f.gen.includes(String(genOf(c))))
+        && (!f.set.length || f.set.includes(setOf(c.id)))
+        && (!f.ill.length || f.ill.includes(c.illustrator))
+        && (!f.liked || Likes.has(c.id, langOf(c)))
+        && (!f.show.length || (f.show.includes('have') && own > 0) || (f.show.includes('missing') && own === 0));
+    });
+    const catIdx = (c) => Rules.CATEGORIES.indexOf(catPt.get(c.category) || c.category);
+    const sorters = {
+      '': (x, y) => catIdx(x) - catIdx(y) || x.name.localeCompare(y.name, 'pt'),
+      name: (x, y) => x.name.localeCompare(y.name, 'pt'),
+      expensive: (x, y) => (unit(y) ?? -1) - (unit(x) ?? -1),
+      cheap: (x, y) => (unit(x) ?? Infinity) - (unit(y) ?? Infinity),
+      qty: (x, y) => y.qty - x.qty || x.name.localeCompare(y.name, 'pt'),
+    };
+    return rows.sort(sorters[f.sort] || sorters['']);
   }
 
-  deckPane.addEventListener('click', (e) => {
+  // ---------- Cartas escolhidas ----------
+  function tileHtml(c, highlight) {
+    const key = keyOf(c);
+    const own = ownedOf(c);
+    const check = isList ? { ok: true } : Rules.canAdd(deck, c);
+    const price = Prices.short(c.price, rates);
+    return `
+      <article class="tile ed-tile ${highlight ? 'flash' : ''} ${own ? '' : 'is-unowned'}" role="listitem" data-key="${esc(key)}">
+        <button type="button" class="tile-img" data-action="detail" aria-label="Ver detalhes de ${esc(c.name)}"><img loading="lazy" src="${esc(Api.image(c.image))}" alt=""></button>
+        <span class="qty-badge" aria-label="${c.qty} ${isList ? 'na lista' : 'no deck'}">${c.qty}×</span>
+        ${own ? `<span class="own-badge ${own >= c.qty ? 'is-full' : ''}" title="Na sua coleção: ${own}">${Icons.check}${own}</span>` : ''}
+        <div class="tile-foot">
+          <span class="tile-name" title="${esc(c.name)}">${esc(c.name)}</span>
+          ${isList && langOf(c) !== 'pt' ? `<span class="lang-chip">${esc(langOf(c))}</span>` : ''}
+        </div>
+        <div class="ed-tile-row">
+          <div class="stepper" role="group" aria-label="Quantidade de ${esc(c.name)}">
+            <button type="button" data-action="dec" aria-label="Remover uma cópia">${Icons.minus}</button>
+            <output>${c.qty}</output>
+            <button type="button" data-action="inc" aria-label="Adicionar uma cópia" aria-disabled="${!check.ok}" title="${esc(check.ok ? 'Adicionar uma cópia' : check.reason)}">${Icons.plus}</button>
+          </div>
+          ${price ? `<span class="ed-price">${esc(price)}</span>` : ''}
+          <button type="button" class="icon-btn icon-btn-danger" data-action="remove" aria-label="Remover todas as cópias de ${esc(c.name)}" title="Remover">${Icons.trash}</button>
+        </div>
+      </article>`;
+  }
+
+  function renderResults(rows, highlight) {
+    if (!deck.cards.length) {
+      results.innerHTML = `
+        <div class="ed-empty">
+          ${Icons.layers}
+          <p><strong>${isList ? 'Sua lista está vazia.' : 'Seu deck está vazio.'}</strong></p>
+          <p class="muted">Clique em "Adicionar cartas" para buscar e escolher cartas.</p>
+        </div>`;
+      return;
+    }
+    if (!rows.length) {
+      results.innerHTML = `
+        <div class="ed-empty">
+          ${Icons.search}
+          <p><strong>Nenhuma carta ${isList ? 'da lista' : 'do deck'} com esses filtros.</strong></p>
+          <button type="button" class="btn btn-ghost" data-f-clear>${Icons.filterOff} Limpar filtros</button>
+        </div>`;
+      return;
+    }
+    results.innerHTML = `<div class="card-grid ed-grid" role="list">${rows.map((c) => tileHtml(c, keyOf(c) === highlight)).join('')}</div>`;
+    if (highlight) results.querySelector(`.ed-tile[data-key="${CSS.escape(highlight)}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }
+
+  // ---------- Métricas (relativas aos filtros) ----------
+  function renderMetrics(rows) {
+    const shown = rows.reduce((n, c) => n + c.qty, 0);
+    const owned = rows.reduce((n, c) => n + Math.min(c.qty, ownedOf(c)), 0);
+    let value = 0, priced = 0, missing = 0;
+    rows.forEach((c) => {
+      const u = unit(c);
+      if (u == null) missing += c.qty; else { value += u * c.qty; priced++; }
+    });
+    const valueText = !rows.length ? Prices.money(0) : rates ? Prices.money(value) : '…';
+    const hidden = isList && deck.hideValue;
+    const n = total();
+    const full = !isList && n === Rules.DECK_SIZE;
+    const pct = isList ? 0 : Math.min(100, Math.round((n / Rules.DECK_SIZE) * 100));
+    const byCat = Rules.CATEGORIES.reduce((acc, cat) => ({ ...acc, [cat]: rows.filter((c) => (catPt.get(c.category) || c.category) === cat).reduce((s, c) => s + c.qty, 0) }), {});
+    const issues = isList ? [] : Rules.validate(deck).filter((i) => !dismissed.has(i.msg));
+
+    deckPane.innerHTML = `
+      <div class="deck-summary">
+        <div class="ed-metric-top">
+          <div class="counter ${shown && owned === shown ? 'is-full' : ''}" aria-live="polite" aria-atomic="true" title="Cartas que você já tem na coleção / cartas ${isActive() ? 'filtradas' : (isList ? 'na lista' : 'no deck')}">
+            <span class="counter-num">${owned}</span><span class="counter-max">/${shown}</span>
+            <span class="counter-label">na coleção</span>
+          </div>
+          <span class="ed-value" title="${hidden ? 'Valor oculto nas configurações da lista' : `Valor de mercado das ${shown} cartas${isActive() ? ' filtradas' : ''}${missing ? ` (${missing} sem preço)` : ''}`}">${hidden ? 'valor oculto' : `≈ ${valueText}`}</span>
+        </div>
+        ${isList
+          ? `<p class="ed-total"><strong>${n}</strong> ${n === 1 ? 'carta' : 'cartas'} na lista</p>`
+          : `<div class="meter ${full ? 'is-full' : ''}" role="progressbar" aria-valuemin="0" aria-valuemax="${Rules.DECK_SIZE}" aria-valuenow="${n}" aria-label="Cartas no deck"><span style="width:${pct}%"></span></div>
+             <p class="ed-total"><strong>${n}</strong>/${Rules.DECK_SIZE} cartas no deck</p>
+             <div class="cat-split">${Rules.CATEGORIES.map((cat) => `<div><strong>${byCat[cat]}</strong><span>${esc(cat)}</span></div>`).join('')}</div>`}
+      </div>
+      ${isList ? '' : issues.length
+        ? `<ul class="issues" aria-label="Avisos do deck">${issues.map((i) => `<li class="issue issue-${i.level}">${i.level === 'error' ? Icons.alert : Icons.info}<span>${esc(i.msg)}</span><button type="button" class="issue-x" data-dismiss="${esc(i.msg)}" aria-label="Fechar aviso" title="Fechar aviso">${Icons.x}</button></li>`).join('')}</ul>`
+        : Rules.validate(deck).length ? '' : `<p class="issue issue-ok">${Icons.check}<span>Deck válido e pronto para jogar!</span></p>`}`;
+  }
+
+  function renderAll(highlight) {
+    const rows = filtered();
+    const count = bar.querySelector('.lb-count');
+    if (count) count.innerHTML = `<span><strong>${rows.length}</strong> ${rows.length === 1 ? 'carta' : 'cartas'}${isActive() ? ` de ${deck.cards.length}` : ''}</span>`;
+    // Opções que dependem das cartas (expansões, idiomas), sem mexer numa lista aberta.
+    const tmp = document.createElement('div');
+    tmp.innerHTML = barHtml();
+    ['set', 'ill', 'lang'].forEach((k) => {
+      const s = bar.querySelector(`select[data-f="${k}"]`), ns = tmp.querySelector(`select[data-f="${k}"]`);
+      if (s && ns && s.innerHTML !== ns.innerHTML && !s.closest('.pxs.is-open')) s.innerHTML = ns.innerHTML;
+    });
+    const clr = bar.querySelector('[data-f-clear]');
+    if (clr) {
+      const active = isActive();
+      clr.classList.toggle('is-idle', !active);
+      if (active) { clr.removeAttribute('tabindex'); clr.removeAttribute('aria-hidden'); } else { clr.setAttribute('tabindex', '-1'); clr.setAttribute('aria-hidden', 'true'); }
+    }
+    renderResults(rows, highlight);
+    renderMetrics(rows);
+  }
+
+  bar.innerHTML = barHtml();
+  bar.addEventListener('submit', (e) => e.preventDefault());
+  bar.addEventListener('input', (e) => {
+    if (!e.target.matches('[data-f-q]')) return;
+    f.q = e.target.value.trim();
+    renderAll();
+  });
+  bar.addEventListener('change', (e) => {
+    const k = e.target.dataset?.f;
+    if (!k) return;
+    if (MULTI.includes(k)) f[k] = [...e.target.selectedOptions].map((o) => o.value).filter(Boolean);
+    else f[k] = e.target.value;
+    renderAll();
+  });
+  function clearFilters() {
+    Object.assign(f, { q: '', cat: [], type: [], gen: [], set: [], ill: [], lang: [], show: [], liked: false });
+    bar.innerHTML = barHtml();
+    renderAll();
+  }
+
+  root.querySelector('.deck-main').addEventListener('click', (e) => {
+    if (e.target.closest('[data-f-clear]')) return clearFilters();
+    const lk = e.target.closest('[data-f-liked]');
+    if (lk) {
+      f.liked = !f.liked;
+      lk.classList.toggle('is-on', f.liked);
+      lk.setAttribute('aria-pressed', String(f.liked));
+      return renderAll();
+    }
     const btn = e.target.closest('[data-action]');
     if (!btn) return;
-    const id = btn.closest('.deck-row')?.dataset.id;
-    const entry = deck.cards.find((c) => c.id === id);
-    if (!entry) return;
     const action = btn.dataset.action;
-    if (action === 'inc') addEntry(entry);
-    if (action === 'dec') removeOne(id);
-    if (action === 'remove') removeAll(id);
-    if (action === 'detail') openDetail(id, entry.name);
-    // Devolve o foco ao mesmo controle depois de redesenhar a lista.
+    if (action === 'add-cards') return openAdder();
+    const key = btn.closest('.ed-tile')?.dataset.key;
+    const entry = deck.cards.find((c) => keyOf(c) === key);
+    if (!entry) return;
+    if (action === 'inc') addEntry(entry, langOf(entry));
+    if (action === 'dec') removeOne(key);
+    if (action === 'remove') removeAll(key);
+    if (action === 'detail') openDetail(entry);
     if (action === 'inc' || action === 'dec') {
-      deckPane.querySelector(`.deck-row[data-id="${CSS.escape(id)}"] [data-action="${action}"]`)?.focus();
+      results.querySelector(`.ed-tile[data-key="${CSS.escape(key)}"] [data-action="${action}"]`)?.focus();
     }
   });
 
-  function openDetail(id, name) {
-    CardDetail.open(id, {
-      name,
+  function openDetail(entry) {
+    // Vizinhas: as cartas que estão na tela, na mesma ordem.
+    const siblings = [...results.querySelectorAll('.ed-tile[data-key]')]
+      .map((t) => deck.cards.find((c) => keyOf(c) === t.dataset.key)).filter(Boolean)
+      .map((c) => ({ id: c.id, name: c.name, lang: langOf(c) }));
+    if (isList) return CardDetail.open(entry.id, { name: entry.name, lang: langOf(entry), siblings });
+    CardDetail.open(entry.id, {
+      name: entry.name,
+      siblings,
       mode: 'deck',
       getDeck: () => deck,
-      onAdd: (entry) => addEntry(entry),
-      onRemove: (cardId) => removeOne(cardId),
+      onAdd: (e) => addEntry(e),
+      onRemove: (cardId) => removeOne(`pt|${cardId}`),
     });
   }
 
-  // ---------- Nome do deck ----------
+  // ---------- "Adicionar cartas": a busca de cartas num modal ----------
+  function openAdder() {
+    const m = UI.openModal({
+      title: isList ? 'Adicionar cartas à lista' : 'Adicionar cartas ao deck',
+      size: 'xl',
+      body: '<div class="adder"></div>',
+      footer: `<span class="adder-status"></span><button type="button" class="btn btn-primary" data-close>Concluir</button>`,
+      onClose: () => { adder = null; },
+    });
+    const status = () => {
+      const el = m.foot.querySelector('.adder-status');
+      if (el) el.innerHTML = isList ? `<strong>${total()}</strong> ${total() === 1 ? 'carta' : 'cartas'} na lista` : `<strong>${total()}</strong>/${Rules.DECK_SIZE} cartas no deck`;
+    };
+    const search = createCardSearch(m.body.querySelector('.adder'), {
+      mode: 'deck',
+      languages: isList,
+      getDeck: () => deck,
+      qtyOf: (c, lang) => deck.cards.find((x) => keyOf(x) === `${isList ? lang : 'pt'}|${c.id}`)?.qty || 0,
+      blockReason: isList ? () => null : (c) => Rules.blockReason(deck, c),
+      onAdd: (card, lang) => addFromSearch(card, isList ? lang : 'pt'),
+      onOpen: (card, lang, siblings) => CardDetail.open(card.id, { name: card.name, lang, siblings }),
+    });
+    adder = { refresh: () => { search.refresh(); status(); } };
+    status();
+    search.focus();
+  }
+
+  deckPane.addEventListener('click', (e) => {
+    const x = e.target.closest('[data-dismiss]');
+    if (!x) return;
+    dismissed.add(x.dataset.dismiss);
+    renderAll();
+  });
+
+  // ---------- Nome ----------
   nameInput.addEventListener('input', () => {
     deck.name = nameInput.value;
     nameError.textContent = '';
@@ -257,16 +411,15 @@ function EditorView(root, deckId) {
   async function save() {
     const name = nameInput.value.trim();
     if (!name) {
-      nameError.textContent = 'O deck precisa de um nome.';
+      nameError.textContent = `${isList ? 'A lista' : 'O deck'} precisa de um nome.`;
       nameInput.setAttribute('aria-invalid', 'true');
       nameInput.focus();
-      UI.toast('Dê um nome ao deck antes de salvar.', { type: 'warn' });
+      UI.toast(`Dê um nome ${isList ? 'à lista' : 'ao deck'} antes de salvar.`, { type: 'warn' });
       return false;
     }
     deck.name = name;
     nameInput.value = name;
-
-    const errors = Rules.validate(deck).filter((i) => i.level === 'error');
+    const errors = isList ? [] : Rules.validate(deck).filter((i) => i.level === 'error');
     if (errors.length) {
       const ok = await UI.confirm({
         title: 'Deck ainda incompleto',
@@ -277,32 +430,212 @@ function EditorView(root, deckId) {
       });
       if (!ok) return false;
     }
-    Store.upsert(deck);
+    S.save(deck);
     setDirty(false);
-    UI.toast(errors.length ? 'Rascunho salvo.' : 'Deck salvo e pronto para jogar!', { type: 'success' });
+    UI.toast(isList ? 'Lista salva.' : errors.length ? 'Rascunho salvo.' : 'Deck salvo e pronto para jogar!', { type: 'success' });
     return true;
   }
 
-  // ---------- Barra superior e abas (mobile) ----------
   root.querySelector('.editor-head').addEventListener('click', (e) => {
     const btn = e.target.closest('button[data-action]');
     if (!btn) return;
     if (btn.dataset.action === 'save') save();
     if (btn.dataset.action === 'export') exportList();
+    if (btn.dataset.action === 'deck-settings') openSettings();
   });
 
-  root.querySelector('.editor-tabs').addEventListener('click', (e) => {
-    const btn = e.target.closest('[data-tab]');
-    if (!btn) return;
-    tab = btn.dataset.tab;
-    editorEl.dataset.tab = tab;
-    root.querySelectorAll('.editor-tabs [data-tab]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === tab)));
-  });
+  // Texto da lista: decks usam o formato com categorias; listas, uma carta por linha.
+  function listText() {
+    if (!isList) return deckListText(deck, rates);
+    const lines = [`${deck.name} (${total()} cartas)`, ''];
+    deck.cards.forEach((c) => lines.push(`${c.qty} ${c.name} (${c.id})${langOf(c) !== 'pt' ? ` [${langOf(c)}]` : ''}`));
+    return lines.join('\n');
+  }
 
   async function exportList() {
-    const text = deckListText(deck, rates);
+    const text = listText();
     if (await UI.copyText(text)) UI.toast('Lista copiada para a área de transferência.', { type: 'success' });
-    else UI.openModal({ title: 'Lista do deck', body: `<textarea class="export-box" readonly rows="14">${esc(text)}</textarea>` });
+    else UI.openModal({ title: isList ? 'Cartas da lista' : 'Lista do deck', body: `<textarea class="export-box" readonly rows="14">${esc(text)}</textarea>` });
+  }
+
+  // ---------- Configurações: capa, visibilidade, valor (listas), exportar/importar e excluir ----------
+  function openSettings() {
+    const vis = () => (deck.visibility === 'private' ? 'private' : 'public');
+    const noun = isList ? 'esta lista' : 'este deck';
+    const m = UI.openModal({
+      title: isList ? 'Configurações da lista' : 'Configurações do deck',
+      body: `
+        <div class="dk-set">
+          <section class="dk-sec">
+            <h3 class="dk-sec-title">Capa</h3>
+            <div class="dk-cover">
+              <div class="dk-cover-prev deck-card"></div>
+              <div class="dk-cover-side">
+                <p class="dk-hint">Escolha uma carta ${isList ? 'da lista' : 'do deck'} ou envie uma imagem. Na automática, aparecem até 3 cartas em leque.</p>
+                <div class="dk-cover-opts"></div>
+                <div class="dk-row">
+                  <button type="button" class="btn btn-ghost btn-sm" data-cover-upload>${Icons.plus} Enviar imagem</button>
+                </div>
+              </div>
+            </div>
+          </section>
+          <section class="dk-sec">
+            <h3 class="dk-sec-title">Visibilidade</h3>
+            <div class="dk-vis" role="radiogroup" aria-label="Visibilidade">
+              <button type="button" class="dk-vis-btn" role="radio" data-vis="public">${PixelIcons.icon('eye')}<span><strong>Público</strong><small>Aparece no seu perfil para outros treinadores.</small></span></button>
+              <button type="button" class="dk-vis-btn" role="radio" data-vis="private">${PixelIcons.icon('lock')}<span><strong>Privado</strong><small>Só você vê ${noun}.</small></span></button>
+            </div>
+            ${isList ? `<label class="px-check dk-hide-value"><input type="checkbox" data-hide-value ${deck.hideValue ? 'checked' : ''}> Esconder o valor desta lista</label>` : ''}
+          </section>
+          <section class="dk-sec">
+            <h3 class="dk-sec-title">Exportar</h3>
+            <p class="dk-hint">A lista sai no formato "quantidade nome (código)", que pode ser importada de volta.</p>
+            <div class="dk-row">
+              <button type="button" class="btn btn-ghost btn-sm" data-dk="copy">${Icons.list} Copiar lista</button>
+              <button type="button" class="btn btn-ghost btn-sm" data-dk="download">${Icons.save} Baixar arquivo .txt</button>
+            </div>
+          </section>
+          <section class="dk-sec">
+            <h3 class="dk-sec-title">Importar</h3>
+            <p class="dk-hint">Cole uma lista (uma carta por linha, ex.: <code>4 Pikachu (sv01-063)</code>) ou carregue um arquivo .txt.</p>
+            <textarea class="px-input dk-import" rows="5" spellcheck="false" placeholder="4 Pikachu (sv01-063)&#10;2 Pesquisa de Professores (sv01-189)"></textarea>
+            <div class="dk-row dk-import-row">
+              <label class="btn btn-ghost btn-sm dk-file">${Icons.plus} Carregar arquivo<input type="file" accept=".txt,text/plain" hidden></label>
+              <button type="button" class="btn btn-primary btn-sm dk-import-btn" data-dk="import">Importar</button>
+              <label class="px-check"><input type="checkbox" data-dk-replace> Substituir as cartas atuais</label>
+            </div>
+          </section>
+          ${deck.system ? '' : `<section class="dk-sec">
+            <button type="button" class="btn btn-ghost btn-sm btn-danger" data-dk="delete">${Icons.trash} Excluir ${noun}</button>
+          </section>`}
+        </div>`,
+    });
+    const body = m.body;
+    const paintVis = () => body.querySelectorAll('[data-vis]').forEach((b) => {
+      const on = b.dataset.vis === vis();
+      b.classList.toggle('is-on', on);
+      b.setAttribute('aria-checked', String(on));
+    });
+    paintVis();
+    const paintCover = () => {
+      body.querySelector('.dk-cover-prev').innerHTML = DeckCards.cover(deck);
+      const cur = deck.cover?.image ? 'image' : deck.cover?.card && deck.cards.some((c) => c.id === deck.cover.card) ? deck.cover.card : 'auto';
+      const seen = new Set();
+      const cards = deck.cards.filter((c) => !seen.has(c.id) && seen.add(c.id));
+      body.querySelector('.dk-cover-opts').innerHTML = `
+        <button type="button" class="dk-cover-opt dk-cover-auto ${cur === 'auto' ? 'is-on' : ''}" data-cover="auto" title="Automática">Auto</button>
+        ${cur === 'image' ? `<button type="button" class="dk-cover-opt is-on" data-cover="image" title="Imagem enviada" style="background-image:url('${esc(deck.cover.image)}')"></button>` : ''}
+        ${cards.map((c) => `<button type="button" class="dk-cover-opt ${cur === c.id ? 'is-on' : ''}" data-cover="${esc(c.id)}" title="${esc(c.name)}"><img src="${esc(Api.image(c.image))}" alt="${esc(c.name)}" loading="lazy"></button>`).join('')}
+        ${cards.length ? '' : `<span class="dk-hint dk-cover-empty">Adicione cartas ${isList ? 'à lista' : 'ao deck'} para escolher uma delas.</span>`}`;
+    };
+    const setCover = (cover) => {
+      deck.cover = cover;
+      S.patch(deck.id, { cover }); // vale na hora, sem precisar salvar
+      paintCover();
+    };
+    paintCover();
+    body.querySelector('input[type=file]').addEventListener('change', async (e) => {
+      const file = e.target.files[0];
+      if (file) body.querySelector('.dk-import').value = await file.text();
+    });
+    body.addEventListener('change', (e) => {
+      if (!e.target.matches('[data-hide-value]')) return;
+      deck.hideValue = e.target.checked;
+      S.patch(deck.id, { hideValue: deck.hideValue });
+      renderAll();
+    });
+    body.addEventListener('click', async (e) => {
+      const cv = e.target.closest('[data-cover]');
+      if (cv) {
+        if (cv.dataset.cover === 'auto') setCover(null);
+        else if (cv.dataset.cover !== 'image') setCover({ card: cv.dataset.cover });
+        return;
+      }
+      if (e.target.closest('[data-cover-upload]')) {
+        try {
+          const image = await Images.pick({ w: 720, h: 400, fit: 'cover' });
+          if (image) setCover({ image });
+        } catch (err) { UI.toast(err.message, { type: 'error' }); }
+        return;
+      }
+      const v = e.target.closest('[data-vis]');
+      if (v) {
+        deck.visibility = v.dataset.vis;
+        S.patch(deck.id, { visibility: deck.visibility }); // vale na hora, sem precisar salvar
+        paintVis();
+        UI.toast(deck.visibility === 'private' ? `Privado: só você vê ${noun}.` : 'Público: aparece no seu perfil.', { type: 'success', timeout: 2200 });
+        return;
+      }
+      const act = e.target.closest('[data-dk]')?.dataset.dk;
+      if (act === 'copy') return exportList();
+      if (act === 'download') {
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(new Blob([listText()], { type: 'text/plain;charset=utf-8' }));
+        a.download = `${(deck.name || S.noun).replace(/[\\/:*?"<>|]+/g, '_')}.txt`;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+        return;
+      }
+      if (act === 'delete') {
+        const ok = await UI.confirm({
+          title: isList ? 'Excluir lista?' : 'Excluir deck?',
+          message: `"${deck.name}" e suas ${total()} cartas serão removidos deste navegador.`,
+          confirmLabel: 'Excluir',
+          danger: true,
+        });
+        if (!ok) return;
+        S.remove(deck.id);
+        dirty = false;
+        m.close();
+        location.hash = S.back;
+        UI.toast(`"${deck.name}" excluído.`);
+        return;
+      }
+      if (act === 'import') {
+        const btn = e.target.closest('[data-dk]');
+        if (btn.disabled) return;
+        btn.disabled = true;
+        btn.innerHTML = '<span class="spinner spinner-sm"></span> Importando';
+        const ok = await importList(body.querySelector('.dk-import').value, body.querySelector('[data-dk-replace]').checked);
+        btn.disabled = false;
+        btn.textContent = 'Importar';
+        if (ok) m.close();
+      }
+    });
+  }
+
+  // Lê linhas "4 Pikachu (sv01-063)" (ou "4x ...", com "[en]" no fim para outro idioma nas listas).
+  async function importList(text, replace) {
+    const lines = text.split(/\r?\n/).map((l) => /^\s*(\d+)\s*x?\s+(.+?)\s*\(([^()\s]+)\)(?:\s*\[([\w-]+)\])?/i.exec(l)).filter(Boolean);
+    if (!lines.length) {
+      UI.toast('Nenhuma carta reconhecida. Use uma linha por carta: "4 Pikachu (sv01-063)".', { type: 'warn' });
+      return false;
+    }
+    const found = await Promise.all(lines.map(async ([, qty, name, cid, lng]) => {
+      const lang = isList && lng ? lng : 'pt';
+      try { return { qty: +qty, lang, entry: CardDetail.toEntry(await Api.card(cid, lang)) }; } catch { return { qty: +qty, name, missing: true }; }
+    }));
+    const before = structuredClone(deck.cards);
+    if (replace) deck.cards = [];
+    let added = 0, blocked = 0;
+    const missing = found.filter((x) => x.missing).length;
+    found.filter((x) => !x.missing).forEach(({ qty, lang, entry }) => {
+      for (let i = 0; i < qty; i++) {
+        if (!isList && !Rules.canAdd(deck, entry).ok) { blocked++; continue; }
+        const key = `${isList ? lang : 'pt'}|${entry.id}`;
+        const ex = deck.cards.find((c) => keyOf(c) === key);
+        if (ex) ex.qty++; else deck.cards.push({ ...entry, ...(isList ? { lang } : {}), qty: 1 });
+        added++;
+      }
+    });
+    changed();
+    const extra = [blocked ? `${blocked} fora das regras` : '', missing ? `${missing} não encontradas` : ''].filter(Boolean).join(', ');
+    UI.toast(`${added} ${added === 1 ? 'carta importada' : 'cartas importadas'}${extra ? ` (${extra})` : ''}. Não esqueça de salvar.`, {
+      type: added ? 'success' : 'warn',
+      action: { label: 'Desfazer', onClick: () => { deck.cards = before; changed(); } },
+      timeout: 7000,
+    });
+    return added > 0;
   }
 
   // Ctrl+S salva; aviso do navegador ao fechar com alterações pendentes.
@@ -317,20 +650,20 @@ function EditorView(root, deckId) {
   }
   document.addEventListener('keydown', onKey);
   window.addEventListener('beforeunload', onBeforeUnload);
+  const offCol = Collection.onChange(() => renderAll());
 
   setDirty(false);
-  renderDeck();
+  renderAll();
 
   // Cotação do dia e preços de cartas salvas antes de existir o campo de preço.
-  Prices.rates().then((r) => {
-    rates = r;
-    renderDeck();
-  });
-  Prices.backfill(deck).then((changed) => {
-    if (!changed) return;
-    Store.patchPrices(deck.id, deck.cards);
-    renderDeck();
-  });
+  Prices.rates().then((r) => { rates = r; renderAll(); });
+  if (!isList) {
+    Prices.backfill(deck).then((ch) => {
+      if (!ch) return;
+      Store.patchPrices(deck.id, deck.cards);
+      renderAll();
+    });
+  }
 
   return {
     isDirty: () => dirty,
@@ -338,6 +671,7 @@ function EditorView(root, deckId) {
     destroy() {
       document.removeEventListener('keydown', onKey);
       window.removeEventListener('beforeunload', onBeforeUnload);
+      offCol();
     },
   };
 }

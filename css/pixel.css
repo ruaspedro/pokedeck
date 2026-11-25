@@ -1,0 +1,148 @@
+/* ==========================================================
+   Pokedeckt – tema pixel art (vale para o site todo)
+   Tema escuro fixo; com papel de parede (Settings) os painéis ficam translúcidos.
+   ========================================================== */
+
+:root, :root:not([data-theme="light"]) {
+  --bg: #14141c;
+  --surface: rgb(29 29 40 / var(--panel-a, .6));
+  --surface-2: rgb(39 39 54 / var(--panel-a, .6));
+  --ink: #ecebf2;
+  --muted: #a7a5b8;
+  --line: #0c0c12;
+  --line-strong: #0c0c12;
+  --brand: #b81d10;
+  --brand-ink: #ffffff;
+  --brand-soft: #3a1714;
+  --focus: #7aa5ff;
+  --ok: #57c78a; --ok-soft: #173326;
+  --warn: #f0b04a; --warn-soft: #3a2c13;
+  --danger: #ff6b61; --danger-soft: #3d1c1a;
+  --info-soft: #1d2740;
+
+  --radius: 0px;
+  --radius-sm: 0px;
+  --px-line: 3px solid #0c0c12;
+  --shadow: 4px 4px 0 rgb(0 0 0 / 45%);
+  --shadow-lg: 6px 6px 0 rgb(0 0 0 / 55%);
+  --font-px: 'Silkscreen', 'Pixelify Sans', monospace;
+  color-scheme: dark;
+}
+
+/* Tudo reto: pixel art não tem cantos arredondados. */
+/* (fora da tela de entrada: o brilho redondo do botão da pokébola virava um quadrado branco no feixe de luz) */
+:not(#gate, #gate *), :not(#gate *)::before, :not(#gate *)::after { border-radius: 0 !important; }
+
+body {
+  background: var(--bg);
+  /* Recalcula os painéis no body, onde a opacidade (--panel-a) é definida pelas Configurações. */
+  --surface: rgb(29 29 40 / var(--panel-a, .6));
+  --surface-2: rgb(39 39 54 / var(--panel-a, .6));
+}
+img { image-rendering: auto; }
+
+/* ---------- Papel de parede ---------- */
+body.has-wallpaper {
+  background: var(--wallpaper-color) var(--wallpaper) center / cover no-repeat fixed;
+  image-rendering: pixelated;
+  --surface: rgb(22 22 32 / var(--panel-a, .6));
+  --surface-2: rgb(40 40 56 / calc(var(--panel-a, .6) * .95));
+  --bg: transparent;
+}
+body.has-wallpaper::before {
+  /* Película para o papel de parede ficar "com brilho", mas sem atrapalhar a leitura. */
+  content: ''; position: fixed; inset: 0; z-index: -1; pointer-events: none;
+  background:
+    radial-gradient(80% 70% at 50% 40%, rgb(255 255 255 / 6%), transparent 70%),
+    rgb(10 10 18 / var(--wallpaper-dim, .55));
+}
+body.has-wallpaper .scene-bar,
+body.has-wallpaper .float-tab { opacity: .94; }
+body.has-wallpaper :is(.px-icon, .icon) { opacity: .85; }
+
+/* ---------- Tipografia ---------- */
+h1, h2, .px-h1, .px-title, .modal-head h2 { font-family: var(--font-px); font-weight: 700; letter-spacing: 0; }
+h1, .px-h1 { font-size: 1.6rem; text-shadow: 3px 3px 0 #0c0c12; }
+h2 { font-size: 1.05rem; }
+.px-title { font-size: .95rem; margin: 0 0 10px; text-transform: none; }
+
+/* ---------- Botões com profundidade ---------- */
+.btn:not(.px-btn) {
+  font-family: var(--font-px); font-weight: 700; font-size: .78rem; letter-spacing: 0;
+  border: 2px solid #0c0c12;
+  margin-bottom: 4px;
+  box-shadow: 0 4px 0 0 #0c0c12, inset 0 3px 0 rgb(255 255 255 / 22%), inset 0 -3px 0 rgb(0 0 0 / 22%);
+  transition: transform .06s, box-shadow .06s, background .15s;
+}
+.btn:not(.px-btn):active:not(:disabled) {
+  transform: translateY(4px);
+  box-shadow: 0 0 0 0 #0c0c12, inset 0 3px 0 rgb(0 0 0 / 22%);
+}
+.btn-ghost:not(.px-btn) { background: var(--surface-2); color: var(--ink); border-color: #0c0c12; }
+.btn-ghost:not(.px-btn):hover:not(:disabled) { background: #33334a; border-color: #0c0c12; }
+.btn-sm:not(.px-btn) { font-size: .7rem; min-height: 32px; }
+.icon-btn:hover { background: var(--surface-2); }
+.link-btn { font-family: var(--font-px); font-size: .72rem; text-decoration: none; color: color-mix(in srgb, var(--brand) 65%, #fff); }
+.link-btn:hover { text-decoration: underline; }
+
+/* ---------- Painéis ---------- */
+:is(.deck-card, .tile, .rule-card, .modal, .toast, .empty-hero, .pf-section, .profile-stat, .callout, .deck-summary, .deck-pane, .search-pane, .col-row, .dex-tile, .issue) {
+  border: var(--px-line) !important;
+  box-shadow: var(--shadow);
+}
+.deck-card:hover, .tile:hover { transform: translate(-2px, -2px); box-shadow: 6px 6px 0 rgb(0 0 0 / 50%); }
+.empty-hero { border-style: dashed !important; }
+.modal-overlay { background: rgb(6 6 12 / 72%); }
+.modal-head { border-bottom: var(--px-line); background: var(--surface-2); }
+.modal-foot { border-top: var(--px-line); }
+
+/* ---------- Campos ---------- */
+:is(.field select, .field input, .field textarea, .px-input, .export-box, .search-input, .deck-name) {
+  border: 2px solid #0c0c12 !important;
+  background-color: rgb(8 8 14 / 70%);
+  color: var(--ink);
+  box-shadow: inset 2px 2px 0 rgb(0 0 0 / 35%);
+}
+.field textarea { width: 100%; padding: 8px 10px; font: inherit; resize: vertical; }
+.px-input { min-height: 38px; padding: 6px 10px; font: inherit; }
+:is(.field select, .field input, .px-input, .field textarea):focus { outline: 2px solid var(--focus); outline-offset: 0; }
+:where(#app, #modal-root) :is(.field > span, .field label span) { font-family: var(--font-px); font-weight: 400; font-size: .68rem; text-transform: none; letter-spacing: 0; }
+
+/* ---------- Pequenos ---------- */
+:is(.chip, .badge, .type-chip, .lang-chip, .legal-badge) { border: 2px solid #0c0c12; }
+.type-chip::before { border: 1px solid #0c0c12; }
+.meter { border: 2px solid #0c0c12; height: 12px; background: #0c0c12; }
+.meter > span { background-image: repeating-linear-gradient(90deg, transparent 0 6px, rgb(0 0 0 / 25%) 6px 8px); }
+.qty-badge { border: 2px solid #0c0c12; font-family: var(--font-px); }
+.spinner { border-width: 4px; border-color: #2a2a3a; border-top-color: var(--brand); }
+.toast { font-weight: 700; background: #272736; color: var(--ink); }
+.modal { background: #1d1d28; }
+.modal :is(.modal-head) { background: #272736; }
+.sitefoot { font-size: .72rem; }
+
+/* Controles deslizantes sem a caixa azul de foco. */
+input[type="range"]:focus, input[type="range"]:focus-visible { outline: none !important; box-shadow: none !important; }
+
+/* ---------- Janelas: animação ao abrir e fechar; "x" vermelho ---------- */
+.modal-overlay { transition: opacity .2s ease; }
+.modal {
+  transform: translateY(18px) scale(.92); opacity: 0;
+  transition: transform .24s cubic-bezier(.3, 1.35, .5, 1), opacity .16s ease;
+}
+.modal-overlay.show .modal { transform: none; opacity: 1; }
+.modal-overlay:not(.show) .modal { transition: transform .2s ease-in, opacity .2s ease-in; transform: translateY(12px) scale(.94); }
+.modal-head [data-close].icon-btn { color: #ff5a4a; border: 2px solid transparent; }
+.modal-head [data-close].icon-btn:hover, .modal-head [data-close].icon-btn:focus-visible { background: #c8322a; color: #fff; border-color: #0c0c12; outline: none; }
+.modal-head [data-close].icon-btn:active { background: #8f150e; transform: translateY(1px); }
+
+/* ---------- Avisos: canto superior direito, com barrinha de tempo ---------- */
+#toast-root { top: 16px; right: 16px; bottom: auto; left: auto; transform: none; width: min(380px, calc(100% - 32px)); align-items: flex-end; }
+.toast { position: relative; overflow: hidden; width: 100%; border: var(--px-line) !important; transform: translateX(24px); }
+.toast.show { transform: none; }
+.toast-bar { position: absolute; left: 0; bottom: 0; height: 4px; width: 100%; background: var(--brand); transform-origin: left; animation: toast-time linear forwards; }
+.toast-success .toast-bar { background: var(--ok); }
+.toast-error .toast-bar, .toast-warn .toast-bar { background: var(--warn); }
+@keyframes toast-time { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+
+/* O espaço da barra de rolagem fica sempre reservado: abrir/fechar janelas (que travam a rolagem) não desloca a página. */
+html { scrollbar-gutter: stable; }

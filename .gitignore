@@ -1,3 +1,15 @@
+# Ferramentas e editores
 .claude/
+.vscode/
+.idea/
+
+# Arquivos do sistema
 .DS_Store
 Thumbs.db
+desktop.ini
+
+# Temporários
+*.log
+*.tmp
+__pycache__/
+node_modules/

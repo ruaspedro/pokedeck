@@ -1,0 +1,13 @@
+# Normaliza finais de linha no repositório
+* text=auto
+
+# Scripts do Windows precisam de CRLF para o cmd.exe rodar sem erro
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# Binários
+*.gif binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary

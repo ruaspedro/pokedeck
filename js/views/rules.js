@@ -44,7 +44,7 @@ function RulesView(root) {
         <p>Os decks ficam salvos <strong>apenas neste navegador</strong> (armazenamento local). Use "Copiar lista" para guardar ou compartilhar um deck em texto.</p>
       </div>
 
-      <a class="btn btn-primary" href="#/">${Icons.layers} Ir para Meus decks</a>
+      <a class="btn btn-primary" href="#/perfil/decks">${Icons.layers} Ir para Meus decks</a>
     </section>`;
   return {};
 }
