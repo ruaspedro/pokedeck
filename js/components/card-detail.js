@@ -55,12 +55,14 @@ const CardDetail = (() => {
       <div class="detail cd">
         <div class="cd-left">
           <div class="detail-img">
-            <img src="${esc(Api.image(card.image, 'high'))}" decoding="async" alt="Carta ${esc(card.name)}" onerror="this.closest('.detail-img').classList.add('img-missing')">
+            <button type="button" class="detail-img-btn" aria-label="Ampliar imagem da carta ${esc(card.name)}">
+              <img src="${esc(Api.image(card.image, 'high'))}" decoding="async" alt="" onerror="this.closest('.detail-img').classList.add('img-missing')">
+            </button>
           </div>
           <div class="cd-actions"></div>
         </div>
         <div class="detail-info">
-          <p class="detail-sub"><a class="cd-link cd-name" href="${tcgLink({ q: baseName(card.name), lang })}" title="Ver cartas de ${esc(baseName(card.name))} no TCG">${esc(card.name)}</a> · ${subtitle(card)}</p>
+          <p class="detail-sub">${(() => { const [base, pre = '', post = ''] = splitName(card.name); return `${pre ? `<span class="cd-name-extra">${esc(pre.trim())}</span> ` : ''}<a class="cd-link cd-name" href="${tcgLink({ q: base, lang })}" title="Ver todas as cartas de ${esc(base)} no TCG">${esc(base)}</a>${post ? `<span class="cd-name-extra">${esc(post)}</span>` : ''}`; })()} · ${subtitle(card)}</p>
           ${card.types?.length ? `<div class="chips">${card.types.map((t) => `<a class="cd-chip-link" href="${tcgLink({ type: CardFilters.typePt.get(t) || t, lang })}" title="Ver cartas do tipo ${esc(t)} no TCG">${typeChip(t)}</a>`).join('')}</div>` : ''}
           ${card.evolveFrom ? `<p class="small muted">Evolui de <a class="cd-link" href="${tcgLink({ q: card.evolveFrom, lang })}">${esc(card.evolveFrom)}</a></p>` : ''}
           ${abilities || attacks ? `<ul class="attacks">${abilities}${attacks}</ul>` : ''}
@@ -90,20 +92,49 @@ const CardDetail = (() => {
     if (lang !== 'pt') qs.set('lang', lang);
     return esc(`#/tcg?${qs}`);
   }
-  // Nome do Pokémon sem "ex", "V", "GX"… (para buscar todas as cartas dele).
-  const baseName = (name) => String(name || '').replace(/\s+(ex|EX|GX|V|VMAX|VSTAR|V-UNION|δ|☆|LV\.X|BREAK|Prime|LEGEND)$/u, '').trim();
+  // Separa o nome do Pokémon da "categoria" da carta: "Celebi V" → ["Celebi", " V"], "Yveltal-ex" → ["Yveltal", "-ex"],
+  // "Lapras Gx" → ["Lapras", " Gx"], "M Charizard EX" → ["M Charizard", " EX"] (M/Mega fazem parte do nome), "Charizard Radiante" → ["Charizard", " Radiante"].
+  // O nome puro é o que vai para a busca do TCG (acha todas as cartas dele).
+  const SUFFIX = /[\s-]+(ex|gx|v|vmax|vstar|v-union|v-astro|break|lv\.?\s?x|prime|legend|δ|☆|star|radiante|brilhante|tag team)$/iu;
+  function splitName(name) {
+    let base = String(name || '').trim();
+    while (SUFFIX.test(base)) base = base.replace(SUFFIX, '').trim();
+    base = base.replace(/\s+(do|da|dos|das)\s+\S.*$/i, '').trim(); // "Pinsir do Ethan" (cartas de treinador); "de Alola" fica (é forma)
+    if (!base) return [String(name || ''), ''];
+    const at = String(name).indexOf(base);
+    return at < 0 ? [base, ''] : [base, String(name).slice(0, at), String(name).slice(at + base.length)];
+  }
+  const baseName = (name) => splitName(name)[0];
+
+  function formatIsoDate(raw) {
+    if (!raw) return '';
+    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(raw));
+    if (m) return `${m[3]}/${m[2]}/${m[1]}`;
+    const dt = new Date(raw);
+    return Number.isNaN(dt.getTime()) ? String(raw) : new Intl.DateTimeFormat('pt-BR').format(dt);
+  }
 
   // Preço por cópia + gráfico do preço ao longo do tempo.
   function priceBlock(card, rates) {
     const summary = Prices.fromCard(card);
     if (!summary) return `<section class="prices cd-prices"><h3>Preço de mercado</h3><p class="muted small">Sem preço disponível para esta carta.</p></section>`;
     const brl = Prices.unitBRL(summary, rates);
+    const refs = [];
+    if (summary.eur != null) refs.push(`Cardmarket: ${Prices.money(summary.eur, 'EUR')}`);
+    if (summary.usd != null) refs.push(`TCGplayer: ${Prices.money(summary.usd, 'USD')}`);
+    const meta = ['Cardmarket / TCGplayer via TCGdex'];
+    const updated = formatIsoDate(summary.updated);
+    if (updated) meta.push(`Atualizado em ${updated}`);
+    const rateDate = formatIsoDate(rates?.date);
+    if (brl != null && rateDate) meta.push(`Cotação de ${rateDate}`);
     return `
       <section class="prices cd-prices">
         <div class="prices-head">
           <h3>Preço de mercado</h3>
           <p class="price-main">${brl != null ? `≈ ${Prices.money(brl)}` : Prices.short(summary, null)} <span class="muted small">por cópia</span></p>
         </div>
+        ${refs.length ? `<p class="price-refs muted small">${esc(refs.join(' · '))}</p>` : ''}
+        <p class="price-meta muted small">${esc(meta.join(' · '))}</p>
         <div class="cd-chart"></div>
         ${PriceHistory.periodButtons(30)}
       </section>`;
@@ -116,7 +147,7 @@ const CardDetail = (() => {
       title: name,
       size: 'lg',
       zoom: 'card',
-      body: `<div class="detail-loading cd-load"><div class="spinner" aria-hidden="true"></div><p>Carregando carta…</p></div>`,
+      body: `<div class="detail-loading cd-load" role="status"><div class="spinner" aria-hidden="true"></div><p>Carregando carta…</p></div>`,
     });
     let chart = null, req = 0;
     let cur = { id: cardId, name, lang, mode };
@@ -130,7 +161,7 @@ const CardDetail = (() => {
       title.insertAdjacentHTML('afterend', `
         <span class="cd-nav">
           <button type="button" class="icon-btn cd-arrow" data-cd-step="-1" aria-label="Carta anterior" title="Carta anterior (←)">${PixelIcons.icon('left')}</button>
-          <span class="cd-nav-pos"></span>
+          <span class="cd-nav-pos" aria-live="polite"></span>
           <button type="button" class="icon-btn cd-arrow" data-cd-step="1" aria-label="Próxima carta" title="Próxima carta (→)">${PixelIcons.icon('right')}</button>
         </span>`);
       nav = m.el.querySelector('.cd-nav');
@@ -166,8 +197,13 @@ const CardDetail = (() => {
     };
     if (list) document.addEventListener('keydown', onKey);
 
-    // Links para o TCG fecham as janelas abertas.
-    m.body.addEventListener('click', (e) => { if (e.target.closest('a[href^="#/tcg"]')) document.getElementById('modal-root').innerHTML = ''; });
+    // Links para o TCG fecham as janelas abertas de forma limpa (sem travar no-scroll nem vazar listeners).
+    m.body.addEventListener('click', (e) => {
+      if (!e.target.closest('a[href^="#/tcg"]')) return;
+      m.close();
+      document.querySelectorAll('#modal-root > .modal-overlay').forEach((ov) => ov.remove());
+      document.body.classList.remove('no-scroll');
+    });
 
     function load() {
       const my = ++req;
@@ -192,7 +228,8 @@ const CardDetail = (() => {
             let saved = {}, period = 30;
             const draw = () => {
               chart?.destroy();
-              chart = PxChart.line(el, PriceHistory.points(avg, saved, period), { format: fmt, height: 170, empty: 'Sem histórico de preço do Cardmarket neste período.' });
+              const periodLabel = Number.isFinite(period) ? `${period} dias` : 'todo o período';
+              chart = PxChart.line(el, PriceHistory.points(avg, saved, period), { format: fmt, height: 170, title: `Histórico de preço de ${card.name} (${periodLabel})`, empty: 'Sem histórico de preço do Cardmarket neste período.' });
             };
             // Gráfico desenhado depois que a janela termina de abrir (a animação fica lisa).
             m.opened.then(() => PriceHistory.record(key, Prices.unitBRL(Prices.fromCard(card), rates))).then((h) => { saved = h; if (el.isConnected && my === req) draw(); });
@@ -204,8 +241,11 @@ const CardDetail = (() => {
               draw();
             });
           }
-          // Clicar na carta: ela cresce e vai para o centro, com o fundo borrado.
-          m.body.querySelector('.detail-img img')?.addEventListener('click', (e) => zoomCard(e.currentTarget, card.name));
+          // Clicar ou pressionar Enter na carta: ela cresce e vai para o centro, com o fundo borrado.
+          m.body.querySelector('.detail-img-btn')?.addEventListener('click', (e) => {
+            const btn = e.currentTarget;
+            zoomCard(btn.querySelector('img'), card.name, btn);
+          });
           renderActions(m, entry, lg, { mode: md, getDeck, onAdd, onRemove });
           if (list) prefetch();
         })
@@ -227,16 +267,18 @@ const CardDetail = (() => {
   }
 
   // Carta em destaque: sai da posição da imagem e cresce até o centro da tela; clicar, Esc ou fechar volta.
-  function zoomCard(img, name) {
+  function zoomCard(img, name, returnFocus = null) {
     const from = img.getBoundingClientRect();
     const ratio = from.width / from.height || 63 / 88;
     const h = Math.min(innerHeight * 0.9, (innerWidth * 0.9) / ratio), w = h * ratio;
     const layer = document.createElement('div');
     layer.className = 'cd-zoom';
     layer.setAttribute('role', 'dialog');
+    layer.setAttribute('aria-modal', 'true');
     layer.setAttribute('aria-label', `Carta ${name} ampliada`);
-    layer.innerHTML = `<img src="${esc(img.currentSrc || img.src)}" alt="Carta ${esc(name)}"><button type="button" class="cd-zoom-x" aria-label="Fechar">${Icons.x}</button>`;
+    layer.innerHTML = `<img src="${esc(img.currentSrc || img.src)}" alt="Carta ${esc(name)}"><button type="button" class="cd-zoom-x" aria-label="Fechar ampliação">${Icons.x}</button>`;
     const big = layer.querySelector('img');
+    const closeBtn = layer.querySelector('.cd-zoom-x');
     Object.assign(big.style, { width: `${w}px`, height: `${h}px`, left: `${(innerWidth - w) / 2}px`, top: `${(innerHeight - h) / 2}px` });
     document.body.append(layer);
     // Transformação que leva a carta grande de volta para o tamanho/posição da imagem original.
@@ -262,13 +304,20 @@ const CardDetail = (() => {
       grow?.cancel();
       layer.classList.remove('show', 'is-settled');
       const a = big.animate([{ transform: getComputedStyle(big).transform }, { transform: startT() }], { duration: 260, easing: 'cubic-bezier(.5, 0, .8, .4)', fill: 'forwards' });
-      a.onfinish = () => { img.style.visibility = ''; layer.remove(); };
+      a.onfinish = () => {
+        img.style.visibility = '';
+        layer.remove();
+        if (returnFocus?.isConnected) returnFocus.focus();
+      };
       document.removeEventListener('keydown', onKey, true);
     };
-    const onKey = (e) => { if (e.key === 'Escape') { e.stopPropagation(); e.preventDefault(); close(); } };
+    const onKey = (e) => {
+      if (e.key === 'Escape') { e.stopPropagation(); e.preventDefault(); close(); }
+      else if (e.key === 'Tab') { e.preventDefault(); closeBtn.focus(); }
+    };
     document.addEventListener('keydown', onKey, true);
     layer.addEventListener('click', close);
-    layer.querySelector('.cd-zoom-x').focus();
+    closeBtn.focus();
   }
 
   // Ações embaixo da imagem: Coleção, Deck e Lista (cada uma abre o seu modal), curtir e lista de compras.
@@ -280,7 +329,8 @@ const CardDetail = (() => {
       const inDeck = ctx.mode === 'deck' ? Rules.qtyOf(ctx.getDeck(), entry.id) : 0;
       const liked = Likes.has(entry.id, lang);
       const buy = Lists.inBuylist(entry.id, lang);
-      box.innerHTML = `
+      UI.keepFocus(box, () => {
+        box.innerHTML = `
         <button type="button" class="btn btn-primary cd-act" data-cd="collection">${Icons.plus} Coleção${n ? ` <span class="cd-count">${n}</span>` : ''}</button>
         <button type="button" class="btn btn-primary cd-act" data-cd="deck">${Icons.plus} Deck${inDeck ? ` <span class="cd-count">${inDeck}</span>` : ''}</button>
         <button type="button" class="btn btn-primary cd-act" data-cd="list">${Icons.plus} Lista</button>
@@ -288,6 +338,7 @@ const CardDetail = (() => {
           <button type="button" class="btn btn-ghost btn-sm cd-like ${liked ? 'is-on' : ''}" data-cd="like" aria-pressed="${liked}" title="${liked ? 'Descurtir' : 'Curtir'}">${PixelIcons.icon('heart')} ${liked ? 'Curtida' : 'Curtir'}</button>
           <button type="button" class="btn btn-ghost btn-sm cd-buy ${buy ? 'is-on' : ''}" data-cd="buy" aria-pressed="${buy}" title="${buy ? 'Tirar da lista de compras' : 'Pôr na lista de compras'}">${PixelIcons.icon('cart')} ${buy ? 'Nas compras' : 'Comprar'}</button>
         </div>`;
+      });
     };
     draw();
     box.addEventListener('click', (e) => {
@@ -309,7 +360,7 @@ const CardDetail = (() => {
   }
 
   // Rodapé dos modais de adicionar: nada muda até clicar em "Confirmar" (canto inferior direito).
-  const CONFIRM_FOOT = '<span class="cd-pending muted small"></span><button type="button" class="btn btn-ghost" data-close>Cancelar</button><button type="button" class="btn btn-primary btn-save" data-ok disabled>Confirmar</button>';
+  const CONFIRM_FOOT = '<span class="cd-pending muted small" aria-live="polite"></span><button type="button" class="btn btn-ghost" data-close>Cancelar</button><button type="button" class="btn btn-primary btn-save" data-ok disabled>Confirmar</button>';
   function bindConfirm(m, { summary, apply }) {
     const ok = m.foot.querySelector('[data-ok]');
     const info = m.foot.querySelector('.cd-pending');
@@ -325,6 +376,7 @@ const CardDetail = (() => {
   // Modal "Coleção": quantidade desta carta (neste idioma) na coleção.
   function collectionModal(entry, lang, after) {
     const m = UI.openModal({ title: 'Adicionar à coleção', size: 'sm', body: '<div class="cd-pick"></div>', footer: CONFIRM_FOOT });
+    const pick = m.body.querySelector('.cd-pick');
     let d = 0; // mudança pendente
     const sync = bindConfirm(m, {
       summary: () => (d ? `${d > 0 ? '+' : ''}${d} na coleção` : ''),
@@ -336,7 +388,8 @@ const CardDetail = (() => {
     });
     const draw = () => {
       const n = Collection.qtyOf(entry.id, lang) + d;
-      m.body.querySelector('.cd-pick').innerHTML = `
+      const sig = UI.captureFocus(pick);
+      pick.innerHTML = `
         <div class="cd-pick-card"><img src="${esc(Api.image(entry.image))}" alt=""><div><strong>${esc(entry.name)}</strong><span class="muted small">${esc(entry.setName || '')} · ${esc(Api.LANGS[lang] || lang)}</span></div></div>
         <div class="cd-qty">
           <span>Na coleção</span>
@@ -344,6 +397,7 @@ const CardDetail = (() => {
           <output class="${d ? 'is-pending' : ''}">${n}</output>
           <button type="button" class="btn btn-primary btn-sm" data-q="1" aria-label="Adicionar uma">${Icons.plus}</button>
         </div>`;
+      if (!UI.restoreFocus(pick, sig) && sig) pick.querySelector('[data-q="1"]')?.focus({ preventScroll: true });
       sync();
     };
     draw();
@@ -389,6 +443,7 @@ const CardDetail = (() => {
       },
     });
     const draw = () => {
+      const sig = UI.captureFocus(box);
       if (ctx.mode === 'deck') {
         const deck = withPending(ctx.getDeck(), 'editing');
         const q = Rules.qtyOf(deck, entry.id), check = Rules.canAdd(deck, entry), p = pending.get('editing') || 0;
@@ -397,6 +452,7 @@ const CardDetail = (() => {
             <button type="button" class="btn btn-ghost btn-sm cd-plus" data-dk-rem ${q ? '' : 'disabled'} aria-label="Remover uma">${Icons.minus}</button>
             <output class="cd-row-q ${p ? 'is-pending' : ''}">${q}</output>
             <button type="button" class="btn btn-primary btn-sm cd-plus" data-dk-add aria-disabled="${!check.ok}" title="${esc(check.ok ? 'Adicionar' : check.reason)}" aria-label="Adicionar uma">${Icons.plus}</button></div>`;
+        if (!UI.restoreFocus(box, sig) && sig) box.querySelector('[data-dk-add]')?.focus({ preventScroll: true });
         sync();
         return;
       }
@@ -406,9 +462,10 @@ const CardDetail = (() => {
         const q = Rules.qtyOf(d, entry.id), check = Rules.canAdd(d, entry), p = pending.get(d0.id) || 0;
         return `<div class="cd-row ${p ? 'is-pending' : ''}" data-deck="${esc(d0.id)}"><span class="cd-row-name"><strong>${esc(d0.name)}</strong><span class="muted small">${Rules.total(d)}/${Rules.DECK_SIZE} cartas${q ? ` · ${q} desta carta` : ''}</span></span>
           ${p ? `<span class="cd-row-badge">+${p}</span>` : ''}
-          <button type="button" class="btn btn-primary btn-sm cd-plus" data-dk-add aria-disabled="${!check.ok}" title="${esc(check.ok ? 'Adicionar' : check.reason)}" aria-label="Adicionar a ${esc(d0.name)}">${Icons.plus}</button></div>`;
+          <button type="button" class="btn btn-primary btn-sm cd-plus" data-dk-add="${esc(d0.id)}" aria-disabled="${!check.ok}" title="${esc(check.ok ? 'Adicionar' : check.reason)}" aria-label="Adicionar a ${esc(d0.name)}">${Icons.plus}</button></div>`;
       }).join('') || '<p class="muted">Você ainda não tem decks.</p>'}
         <button type="button" class="btn btn-ghost btn-sm cd-new" data-dk-new>${Icons.plus} Criar deck com esta carta</button>`;
+      UI.restoreFocus(box, sig);
       sync();
     };
     draw();
@@ -449,12 +506,14 @@ const CardDetail = (() => {
       },
     });
     const draw = () => {
-      box.innerHTML = `${Lists.all().map((l) => {
-        const on = Lists.has(l.id, entry.id, lang) !== toggled.has(l.id);
-        return `<div class="cd-row ${toggled.has(l.id) ? 'is-pending' : ''}" data-list="${esc(l.id)}"><span class="cd-row-name"><strong>${esc(l.name)}</strong><span class="muted small">${l.cards.length} ${l.cards.length === 1 ? 'carta' : 'cartas'}</span></span>
-          <button type="button" class="btn ${on ? 'btn-ghost' : 'btn-primary'} btn-sm cd-plus" data-ls-toggle aria-pressed="${on}" title="${on ? 'Na lista (clique para tirar)' : 'Pôr na lista'}" aria-label="${on ? 'Tirar de' : 'Pôr em'} ${esc(l.name)}">${on ? Icons.check : Icons.plus}</button></div>`;
-      }).join('')}
-        <button type="button" class="btn btn-ghost btn-sm cd-new" data-ls-new>${Icons.plus} Nova lista com esta carta</button>`;
+      UI.keepFocus(box, () => {
+        box.innerHTML = `${Lists.all().map((l) => {
+          const on = Lists.has(l.id, entry.id, lang) !== toggled.has(l.id);
+          return `<div class="cd-row ${toggled.has(l.id) ? 'is-pending' : ''}" data-list="${esc(l.id)}"><span class="cd-row-name"><strong>${esc(l.name)}</strong><span class="muted small">${l.cards.length} ${l.cards.length === 1 ? 'carta' : 'cartas'}</span></span>
+            <button type="button" class="btn ${on ? 'btn-ghost' : 'btn-primary'} btn-sm cd-plus" data-ls-toggle="${esc(l.id)}" aria-pressed="${on}" title="${on ? 'Na lista (clique para tirar)' : 'Pôr na lista'}" aria-label="${on ? 'Tirar de' : 'Pôr em'} ${esc(l.name)}">${on ? Icons.check : Icons.plus}</button></div>`;
+        }).join('')}
+          <button type="button" class="btn btn-ghost btn-sm cd-new" data-ls-new>${Icons.plus} Nova lista com esta carta</button>`;
+      });
       sync();
     };
     draw();

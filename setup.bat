@@ -1,11 +1,11 @@
 @echo off
 setlocal EnableExtensions EnableDelayedExpansion
-title Pokedeckt - setup
+title PokeDeck - setup
 cd /d "%~dp0"
 
 echo.
 echo  ==============================================
-echo    Pokedeckt - instalacao e inicializacao
+echo    PokeDeck - instalacao e inicializacao
 echo  ==============================================
 echo.
 echo  O site e feito em HTML, CSS e JavaScript puros (sem build).
@@ -73,12 +73,12 @@ rem ---------- 4. Iniciar ----------
 choice /c SN /n /t 15 /d S /m "  Abrir o site agora? [S/N] "
 if errorlevel 2 goto :done
 
-start "Pokedeckt - servidor (feche esta janela para parar o site)" "%PY%" -m http.server %PORT% --bind 127.0.0.1
+start "PokeDeck - servidor (feche esta janela para parar o site)" "%PY%" -m http.server %PORT% --bind 127.0.0.1
 timeout /t 2 /nobreak >nul
 start "" "http://localhost:%PORT%/"
 echo.
 echo  Site aberto em http://localhost:%PORT%/
-echo  Para parar, feche a janela "Pokedeckt - servidor".
+echo  Para parar, feche a janela "PokeDeck - servidor".
 echo  Para abrir de novo depois, rode este setup.bat outra vez.
 
 :done

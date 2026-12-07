@@ -50,11 +50,10 @@ const PokemonDetail = (() => {
       zoom: 'mon',
       body: `
         <div class="dex-detail">
+          <span class="dex-fav-slot" data-favslot></span>
           <div class="dex-stage" aria-hidden="true"></div>
           <div class="dex-under">
             <div class="chips dex-types"></div>
-            <p class="small muted dex-size"></p>
-            <span data-favslot></span>
           </div>
           <h3 class="px-title">Cartas no TCG <span class="muted small">(português)</span></h3>
           <div class="card-grid dex-cards"></div>
@@ -68,7 +67,11 @@ const PokemonDetail = (() => {
         <button type="button" class="icon-btn dex-arrow" data-step="1" aria-label="Próximo Pokémon">${PixelIcons.icon('right')}</button>
       </span>`);
     const stage = m.body.querySelector('.dex-stage');
-    const favBtn = () => `<button type="button" class="btn ${isFav(cur) ? 'btn-ghost' : 'btn-primary'} btn-sm" data-favtoggle>${isFav(cur) ? '★ Tirar dos favoritos' : '☆ Favoritar'}</button>`;
+    const favBtn = () => {
+      const fav = isFav(cur);
+      const name = nameOf(cur);
+      return `<button type="button" class="btn ${fav ? 'btn-ghost' : 'btn-primary'} btn-sm" data-favtoggle aria-pressed="${fav}" aria-label="${esc(fav ? `Tirar ${name} dos favoritos` : `Favoritar ${name}`)}">${fav ? '★ Tirar dos favoritos' : '☆ Favoritar'}</button>`;
+    };
 
     // Sprites nas posições -2..2 (0 = destaque). Os elementos são reaproveitados para a troca animar.
     function drawStage() {
@@ -86,6 +89,7 @@ const PokemonDetail = (() => {
           el = document.createElement('button');
           el.type = 'button';
           el.className = 'dex-slot';
+          el.tabIndex = -1;
           el.dataset.id = n;
           el.dataset.pos = d < 0 ? '-3' : d > 0 ? '3' : '0'; // entra pela borda
           el.innerHTML = `<img src="${sprite(n)}" alt="" width="192" height="192">`;
@@ -105,15 +109,13 @@ const PokemonDetail = (() => {
       drawStage();
       m.body.querySelector('[data-favslot]').innerHTML = favBtn();
       m.body.querySelector('.dex-types').innerHTML = '';
-      m.body.querySelector('.dex-size').textContent = '';
       const cardsEl = m.body.querySelector('.dex-cards');
-      const loading = () => { cardsEl.innerHTML = '<div class="detail-loading"><div class="spinner"></div></div>'; };
+      const loading = () => { cardsEl.innerHTML = Loader.html('Carregando cartas'); };
       if (!cardsEl.firstElementChild) loading(); // primeira abertura: já nasce carregando
-      else if (!cardsEl.querySelector(':scope > .detail-loading')) UI.morph(m.el, loading); // trocou de Pokémon: encolhe animado
+      else if (!cardsEl.querySelector(':scope > .pf-loader')) UI.morph(m.el, loading); // trocou de Pokémon: encolhe animado
       PokeApi.pokemon(cur).then((info) => {
         if (my !== reqId) return;
         m.body.querySelector('.dex-types').innerHTML = info.types.map((t) => UI.typeChip(TYPE_PT[t.type.name] || t.type.name)).join('');
-        m.body.querySelector('.dex-size').textContent = `Altura ${(info.height / 10).toLocaleString('pt-BR')} m · Peso ${(info.weight / 10).toLocaleString('pt-BR')} kg`;
       }).catch(() => {});
       try {
         const cards = await Api.searchCards({ dexId: cur, perPage: 48 });
@@ -135,8 +137,11 @@ const PokemonDetail = (() => {
     head.addEventListener('click', (e) => { const b = e.target.closest('[data-step]'); if (b) step(+b.dataset.step); });
     const onKey = (e) => {
       if (!m.el.isConnected) { document.removeEventListener('keydown', onKey); return; }
-      if (e.key === 'ArrowLeft') step(-1);
-      if (e.key === 'ArrowRight') step(1);
+      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+      if (m.el.closest('.modal-overlay') !== document.querySelector('#modal-root > .modal-overlay:last-child')) return;
+      if (e.target.closest?.('input, textarea, select, [contenteditable]')) return;
+      e.preventDefault();
+      step(e.key === 'ArrowLeft' ? -1 : 1);
     };
     document.addEventListener('keydown', onKey);
     m.body.addEventListener('click', async (e) => {
@@ -147,6 +152,7 @@ const PokemonDetail = (() => {
         const next = isFav(cur) ? fav.filter((x) => x.id !== cur) : [...fav, { id: cur, name: nameOf(cur) }].slice(-10);
         await Auth.updateProfile({ favPokemon: next });
         m.body.querySelector('[data-favslot]').innerHTML = favBtn();
+        m.body.querySelector('[data-favtoggle]')?.focus();
         onFav();
       }
       const c = e.target.closest('[data-card]');
@@ -185,7 +191,7 @@ function PokedexView(root, { open: openId = null } = {}) {
       <section class="page dex-page">
         <div class="page-head"><h1 class="px-h1 tcg-title">Pokédex</h1></div>
         <div class="lb-bar dex-bar">
-          <div class="lb-top"><span class="lb-count"></span>
+          <div class="lb-top"><span class="lb-count" aria-live="polite"></span>
             <button type="button" class="lb-clear is-idle" data-clear tabindex="-1" aria-hidden="true">${Icons.x} Limpar filtros</button></div>
           <div class="lb-filters">
             <label class="lb-search">${PixelIcons.icon('search')}<input type="search" data-q placeholder="Nome ou número" aria-label="Buscar Pokémon"></label>
@@ -228,7 +234,7 @@ function PokedexView(root, { open: openId = null } = {}) {
   async function loadTypes() {
     const want = types.filter((t) => !typeSets.has(t));
     if (!want.length) return renderGrid();
-    root.querySelector('.dex-grid').innerHTML = '<div class="detail-loading"><div class="spinner"></div></div>';
+    root.querySelector('.dex-grid').innerHTML = Loader.html('Carregando tipos');
     await Promise.all(want.map(async (t) => { try { typeSets.set(t, await PokeApi.ofType(t)); } catch { typeSets.set(t, new Set()); } }));
     if (alive) renderGrid();
   }
@@ -283,12 +289,14 @@ function PokedexView(root, { open: openId = null } = {}) {
   };
 
   shell();
-  root.querySelector('.dex-grid').innerHTML = '<div class="detail-loading"><div class="spinner"></div><p>Carregando Pokédex…</p></div>';
+  root.querySelector('.dex-grid').innerHTML = Loader.html('Carregando Pokédex');
   PokeApi.list().then((list) => {
+    if (!alive) return;
     all = list;
     renderGrid();
     if (openId) openDetail(+openId);
   }).catch((err) => {
+    if (!alive) return;
     root.querySelector('.dex-grid').innerHTML = `<div class="empty"><p><strong>Não foi possível carregar a Pokédex.</strong></p><p class="muted">${esc(err.message)}</p></div>`;
   });
 

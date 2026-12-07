@@ -7,10 +7,10 @@ const BBCode = (() => {
     ['[size=150]texto[/size]', 'Tamanho (50 a 300%)'], ['[color=#e3350d]texto[/color]', 'Cor (nome ou #hex)'],
     ['[center]texto[/center]', 'Centralizar'], ['[right]texto[/right]', 'Alinhar à direita'], ['[justify]…[/justify]', 'Justificar'],
     ['[url=https://…]link[/url]', 'Link'], ['[img]https://…png[/img]', 'Imagem'], ['[img=200x100]https://…[/img]', 'Imagem com tamanho'],
-    ['[img align=left]https://…[/img]', 'Imagem flutuando'], ['[yt]ID_DO_VIDEO[/yt]', 'Vídeo do YouTube'],
+    ['[img align=left]https://…[/img]', 'Imagem flutuando'], ['[img alt="descrição"]https://…[/img]', 'Imagem com texto alternativo'], ['[yt]ID_DO_VIDEO[/yt]', 'Vídeo do YouTube'],
     ['[quote=nome]citação[/quote]', 'Citação'], ['[spoiler=título]oculto[/spoiler]', 'Spoiler'],
     ['[list][*]item[*]item[/list]', 'Lista'], ['[list=1][*]um[*]dois[/list]', 'Lista numerada'],
-    ['[table][tr][td]a[/td][td]b[/td][/tr][/table]', 'Tabela'], ['[hr]', 'Linha'], ['[code]código[/code]', 'Código'],
+    ['[table][tr][th]a[/th][td]b[/td][/tr][/table]', 'Tabela'], ['[hr]', 'Linha'], ['[code]código[/code]', 'Código'],
     ['[sub]x[/sub] [sup]y[/sup]', 'Subscrito / sobrescrito'], ['[card]sv1-25[/card]', 'Carta do TCG (id da TCGdex)'],
     ['[pokemon]25[/pokemon]', 'Sprite de Pokémon (nº da Pokédex)'],
     ['[showcase]', 'Carrossel com suas cartas em destaque'], ['[favorites]', 'Carrossel com seus Pokémon favoritos'],
@@ -31,6 +31,14 @@ const BBCode = (() => {
     return esc(raw);
   }
   const safeColor = (c) => (/^(#[0-9a-f]{3,8}|[a-z]{3,20})$/i.test(c.trim()) ? c.trim() : null);
+  let petNames = null;
+  function pokemonName(n) {
+    if (!petNames && typeof PETS_DATA !== 'undefined') {
+      petNames = new Map();
+      PETS_DATA.forEach((p) => { if (!petNames.has(p.dex)) petNames.set(p.dex, p.name); });
+    }
+    return petNames?.get(n) || null;
+  }
 
   function render(source) {
     let s = esc(String(source || '').slice(0, 20000));
@@ -48,12 +56,18 @@ const BBCode = (() => {
       [/\[size=(\d{2,3})\]([\s\S]*?)\[\/size\]/gi, (_, n, b) => `<span style="font-size:${Math.min(300, Math.max(50, +n))}%">${b}</span>`],
       [/\[color=([^\]]{1,20})\]([\s\S]*?)\[\/color\]/gi, (m, c, b) => (safeColor(c) ? `<span style="color:${safeColor(c)}">${b}</span>` : b)],
       [/\[(center|right|justify)\]([\s\S]*?)\[\/\1\]/gi, (_, a, b) => `<div class="bb-${a.toLowerCase()}">${b}</div>`],
-      [/\[url=([^\]]+)\]([\s\S]*?)\[\/url\]/gi, (m, u, b) => (safeUrl(u) ? `<a href="${safeUrl(u)}" target="_blank" rel="noopener nofollow ugc">${b}</a>` : b)],
+      [/\[url=([^\]]+)\]([\s\S]*?)\[\/url\]/gi, (m, u, b) => {
+        const url = safeUrl(u);
+        return url ? `<a href="${url}" target="_blank" rel="noopener nofollow ugc">${b.trim() ? b : url}</a>` : b;
+      }],
       [/\[url\]([\s\S]*?)\[\/url\]/gi, (m, u) => (safeUrl(u) ? `<a href="${safeUrl(u)}" target="_blank" rel="noopener nofollow ugc">${u}</a>` : u)],
-      [/\[img(?:=(\d{1,4})x(\d{1,4}))?((?:\s+(?:align|width|height|alt|title)=[^\s\]]+)*)\]([\s\S]*?)\[\/img\]/gi, (m, w, h, attrs, u) => {
+      [/\[img(?:=(\d{1,4})x(\d{1,4}))?((?:\s+(?:align|width|height|alt|title)=(?:&quot;[^\]\n]*?&quot;|[^\s\]]+))*)\]([\s\S]*?)\[\/img\]/gi, (m, w, h, attrs, u) => {
         const url = safeUrl(u);
         if (!url) return '';
-        const a = Object.fromEntries([...attrs.matchAll(/(\w+)=([^\s\]]+)/g)].map(([, k, v]) => [k.toLowerCase(), v]));
+        const a = Object.fromEntries(
+          [...attrs.matchAll(/(\w+)=(?:&quot;([^\]\n]*?)&quot;|([^\s\]]+))/g)]
+            .map(([, k, qv, uv]) => [k.toLowerCase(), qv !== undefined ? qv : uv]),
+        );
         const width = w || (/^\d{1,4}$/.test(a.width || '') ? a.width : '');
         const height = h || (/^\d{1,4}$/.test(a.height || '') ? a.height : '');
         const align = a.align === 'left' || a.align === 'right' ? ` bb-img-${a.align}` : '';
@@ -66,11 +80,17 @@ const BBCode = (() => {
         const items = b.split(/\[\*\]/).slice(1).map((it) => `<li>${it.trim()}</li>`).join('');
         return num ? `<ol class="bb-list">${items}</ol>` : `<ul class="bb-list">${items}</ul>`;
       }],
+      [/\[th\]([\s\S]*?)\[\/th\]/gi, (_, b) => `<th>${b}</th>`],
       [/\[td\]([\s\S]*?)\[\/td\]/gi, (_, b) => `<td>${b}</td>`],
-      [/\[tr\]([\s\S]*?)\[\/tr\]/gi, (_, b) => `<tr>${b.replace(/<\/td>\s+<td>/g, '</td><td>').trim()}</tr>`],
-      [/\[table\]([\s\S]*?)\[\/table\]/gi, (_, b) => `<table class="bb-table"><tbody>${b.replace(/>\s+</g, '><').trim()}</tbody></table>`],
-      [/\[card\]([\w.-]{2,40})\[\/card\]/gi, (_, id) => `<span class="bb-card" data-card="${id}"></span>`],
-      [/\[pokemon\](\d{1,4})\[\/pokemon\]/gi, (_, n) => `<img class="bb-pokemon" src="https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/${+n}.png" alt="Pokémon nº ${+n}" loading="lazy">`],
+      [/\[tr\]([\s\S]*?)\[\/tr\]/gi, (_, b) => `<tr>${b.replace(/<\/(td|th)>\s+<(td|th)>/g, '</$1><$2>').trim()}</tr>`],
+      [/\[table\]([\s\S]*?)\[\/table\]/gi, (_, b) => `<div class="bb-table-wrap" tabindex="0"><table class="bb-table"><tbody>${b.replace(/>\s+</g, '><').trim()}</tbody></table></div>`],
+      [/\[card\]([\w.-]{2,40})\[\/card\]/gi, (_, id) => `<button type="button" class="bb-card" data-card="${id}" aria-label="Abrir carta ${id}"></button>`],
+      [/\[pokemon\](\d{1,4})\[\/pokemon\]/gi, (_, n) => {
+        const id = +n;
+        const name = pokemonName(id);
+        const alt = name ? esc(name) : `Pokémon nº ${id}`;
+        return `<img class="bb-pokemon" src="https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/${id}.png" alt="${alt}" loading="lazy">`;
+      }],
     ];
 
     // Aplica de dentro para fora até não mudar mais (tags aninhadas).
@@ -158,9 +178,11 @@ const BBCode = (() => {
     root.querySelectorAll('.bb-card[data-card]').forEach(async (el) => {
       try {
         const card = await Api.card(el.dataset.card);
-        el.innerHTML = `<img src="${UI.esc(Api.image(card.image))}" alt="${UI.esc(card.name)}" title="${UI.esc(card.name)}" loading="lazy">`;
+        el.setAttribute('aria-label', `Ver detalhes da carta ${card.name}`);
+        el.innerHTML = `<img src="${UI.esc(Api.image(card.image))}" alt="" title="${UI.esc(card.name)}" loading="lazy">`;
         el.addEventListener('click', () => CardDetail.open(card.id, { name: card.name, mode: 'explore' }));
       } catch {
+        el.disabled = true;
         el.textContent = `[carta ${el.dataset.card} não encontrada]`;
       }
     });

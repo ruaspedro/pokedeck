@@ -45,21 +45,25 @@ const ColorPicker = (() => {
       let [h, s, v] = toHsv(colors[0]);
       let result = null;
 
+      const id = `cp-${Math.random().toString(36).slice(2, 8)}`;
       const m = UI.openModal({
         title: 'Escolher cor',
         size: 'sm',
         body: `
           <div class="cp">
             <div class="cp-grad">
-              <button type="button" class="cp-stop" data-stop="0" title="Cor de cima"><span class="cp-stop-sw"></span>Cor 1</button>
+              <button type="button" class="cp-stop" data-stop="0" title="Cor de cima" aria-pressed="true"><span class="cp-stop-sw"></span>Cor 1</button>
               <span class="cp-grad-bar" aria-hidden="true"></span>
-              <button type="button" class="cp-stop" data-stop="1" title="Cor de baixo"><span class="cp-stop-sw"></span>Cor 2</button>
+              <button type="button" class="cp-stop" data-stop="1" title="Cor de baixo" aria-pressed="false"><span class="cp-stop-sw"></span>Cor 2</button>
             </div>
-            <div class="cp-sv" tabindex="0" aria-label="Saturação e brilho"><span class="cp-sv-knob"></span></div>
-            <div class="cp-hue" tabindex="0" aria-label="Matiz"><span class="cp-hue-knob"></span></div>
+            <div class="cp-sv" tabindex="0" role="slider" aria-label="Saturação e brilho" aria-roledescription="seletor de duas dimensões" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-describedby="${id}-keys"><span class="cp-sv-knob"></span></div>
+            <p class="sr-only" id="${id}-keys">Setas esquerda e direita mudam a saturação; setas para cima e para baixo mudam o brilho. Shift anda mais rápido.</p>
+            <div class="cp-hue" tabindex="0" role="slider" aria-label="Matiz" aria-valuemin="0" aria-valuemax="359" aria-valuenow="0"><span class="cp-hue-knob"></span></div>
             <div class="cp-row">
               <span class="cp-preview"><span class="cp-old" style="background:${UI.esc(initial)}" title="Cor atual"></span><span class="cp-new"></span></span>
-              <label class="field field-inline cp-hex"><span>Hex</span><input class="px-input" maxlength="7" spellcheck="false" aria-label="Cor em hexadecimal"></label>
+              <label class="field field-inline cp-hex"><span>Hex</span><input class="px-input" maxlength="7" spellcheck="false" aria-label="Cor em hexadecimal" aria-describedby="${id}-hex-err"></label>
+            </div>
+            <div class="cp-hex-msg"><span class="field-error" id="${id}-hex-err" role="alert"></span>
             </div>
             <div class="cp-presets">${[...extra, ...PRESETS].slice(0, 16).map((c) => `<button type="button" class="cp-preset" style="--c:${c}" data-c="${c}" aria-label="${c}"></button>`).join('')}</div>
           </div>`,
@@ -89,6 +93,7 @@ const ColorPicker = (() => {
         m.body.querySelectorAll('[data-dir]').forEach((b) => b.classList.toggle('is-on', b.dataset.dir === dir));
         m.body.querySelectorAll('[data-stop]').forEach((b) => {
           b.classList.toggle('is-on', +b.dataset.stop === editing);
+          b.setAttribute('aria-pressed', String(+b.dataset.stop === editing));
           b.querySelector('.cp-stop-sw').style.background = colors[+b.dataset.stop];
         });
         $('.cp-grad-bar').style.background = `linear-gradient(to right, ${colors[0]}, ${colors[1]})`;
@@ -96,6 +101,10 @@ const ColorPicker = (() => {
         $('.cp-sv-knob').style.left = `${s * 100}%`;
         $('.cp-sv-knob').style.top = `${(1 - v) * 100}%`;
         $('.cp-hue-knob').style.left = `${(h / 360) * 100}%`;
+        sv.setAttribute('aria-valuenow', String(Math.round(s * 100)));
+        sv.setAttribute('aria-valuetext', `Saturação ${Math.round(s * 100)}%, brilho ${Math.round(v * 100)}%`);
+        hue.setAttribute('aria-valuenow', String(Math.round(h)));
+        hue.setAttribute('aria-valuetext', `Matiz ${Math.round(h)} graus`);
         // Prévia: no degradê mostra a direção escolhida.
         $('.cp-new').style.background = mode === 'gradient' ? gradientCss(colors[0], colors[1], dir) : hexNow();
         if (!fromInput) hex.value = hexNow();
@@ -116,9 +125,13 @@ const ColorPicker = (() => {
         el.addEventListener('pointerdown', (e) => {
           el.setPointerCapture(e.pointerId);
           move(e);
-          const up = () => { el.removeEventListener('pointermove', move); el.removeEventListener('pointerup', up); };
+          // pointercancel (toque interrompido, ex.: a página rolou ou chegou uma ligação) e lostpointercapture também
+          // encerram o arraste; sem isso o seletor continuava mudando a cor só com o mouse passando por cima.
+          const up = () => {
+            ['pointermove', 'pointerup', 'pointercancel', 'lostpointercapture'].forEach((t) => el.removeEventListener(t, t === 'pointermove' ? move : up));
+          };
           el.addEventListener('pointermove', move);
-          el.addEventListener('pointerup', up);
+          ['pointerup', 'pointercancel', 'lostpointercapture'].forEach((t) => el.addEventListener(t, up));
         });
       }
       drag(sv, (x, y) => { s = x; v = 1 - y; });
@@ -136,15 +149,19 @@ const ColorPicker = (() => {
       });
       hue.addEventListener('keydown', (e) => {
         const step = e.shiftKey ? 20 : 4;
-        if (e.key === 'ArrowLeft') h = (h - step + 360) % 360;
-        else if (e.key === 'ArrowRight') h = (h + step) % 360;
+        if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') h = (h - step + 360) % 360;
+        else if (e.key === 'ArrowRight' || e.key === 'ArrowUp') h = (h + step) % 360;
+        else if (e.key === 'Home') h = 0;
+        else if (e.key === 'End') h = 359.9;
         else return;
         e.preventDefault(); draw();
       });
       hex.addEventListener('input', () => {
         const val = hex.value.startsWith('#') ? hex.value : `#${hex.value}`;
         const rgb = hexToRgb(val);
-        hex.toggleAttribute('aria-invalid', !rgb);
+        // aria-invalid="" (valor vazio) conta como "válido" para leitores de tela: precisa ser "true" + a mensagem.
+        if (rgb || !hex.value) hex.removeAttribute('aria-invalid'); else hex.setAttribute('aria-invalid', 'true');
+        $('.cp-hex-msg .field-error').textContent = rgb || !hex.value ? '' : 'Use 6 dígitos hexadecimais, como #a3160b.';
         if (rgb) { [h, s, v] = rgbToHsv(...rgb); draw(true); }
       });
       m.body.addEventListener('click', (e) => {

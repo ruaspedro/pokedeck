@@ -80,7 +80,7 @@ function ProfileView(root, { username = null, tab = 'profile', only = null } = {
     user = username && username.toLowerCase() !== me.username.toLowerCase() ? await Auth.byUsername(username) : me;
     if (!alive) return;
     if (!user) {
-      root.innerHTML = `<section class="page page-narrow"><div class="empty empty-hero"><h2>Treinador não encontrado</h2><p class="muted">Não existe ninguém com o usuário "${esc(username)}" neste navegador.</p><a class="btn btn-primary" href="#/perfil">Voltar ao meu perfil</a></div></section>`;
+      root.innerHTML = `<section class="page page-narrow"><div class="empty empty-hero"><h1>Treinador não encontrado</h1><p class="muted">Não existe ninguém com o usuário "${esc(username)}" neste navegador.</p><a class="btn btn-primary" href="#/perfil">Voltar ao meu perfil</a></div></section>`;
       return;
     }
     isMe = user.id === me.id;
@@ -285,13 +285,13 @@ function ProfileView(root, { username = null, tab = 'profile', only = null } = {
       : '<div class="muted small">Sem preço disponível.</div>';
     const edit = isMe ? `
       <div class="tm-qty">
-        <button type="button" class="tm-step" data-tm-step="-1" aria-label="Remover 1">${Icons.minus}</button>
-        <input type="number" class="tm-input" min="0" max="999" value="${r.qty}" data-tm-qty aria-label="Quantidade">
-        <button type="button" class="tm-step" data-tm-step="1" aria-label="Adicionar 1">${Icons.plus}</button>
+        <button type="button" class="tm-step" data-tm-step="-1" aria-label="Remover 1 cópia de ${esc(r.name)}">${Icons.minus}</button>
+        <input type="number" class="tm-input" min="0" max="999" value="${r.qty}" data-tm-qty aria-label="Quantidade de ${esc(r.name)}">
+        <button type="button" class="tm-step" data-tm-step="1" aria-label="Adicionar 1 cópia de ${esc(r.name)}">${Icons.plus}</button>
       </div>
       <div class="tm-row">
-        <button type="button" class="tm-tog ${Likes.has(r.id, r.lang) ? 'is-on' : ''}" data-tm-like>${PixelIcons.icon('heart')} ${Likes.has(r.id, r.lang) ? 'Curtida' : 'Curtir'}</button>
-        <button type="button" class="tm-tog ${Lists.inBuylist(r.id, r.lang) ? 'is-on' : ''}" data-tm-buy>${PixelIcons.icon('cart')} Buylist</button>
+        <button type="button" class="tm-tog ${Likes.has(r.id, r.lang) ? 'is-on' : ''}" data-tm-like aria-pressed="${Likes.has(r.id, r.lang)}">${PixelIcons.icon('heart')} ${Likes.has(r.id, r.lang) ? 'Curtida' : 'Curtir'}</button>
+        <button type="button" class="tm-tog ${Lists.inBuylist(r.id, r.lang) ? 'is-on' : ''}" data-tm-buy aria-pressed="${Lists.inBuylist(r.id, r.lang)}">${PixelIcons.icon('cart')} Buylist</button>
       </div>
       <button type="button" class="tm-del" data-tm-del>${Icons.trash} Excluir da coleção</button>` : '';
     return `<div class="tile-menu" role="dialog" aria-label="Opções de ${esc(r.name)}">${price}${edit}</div>`;
@@ -305,7 +305,7 @@ function ProfileView(root, { username = null, tab = 'profile', only = null } = {
         ${have ? `<span class="qty-badge">${r.qty}×</span>` : '<span class="miss-badge">não tenho</span>'}
         <div class="tile-foot">
           <span class="tile-name" title="${esc(r.name)}">${esc(r.name)}</span><span class="lang-chip">${esc(r.lang)}</span>
-          ${have ? `<button type="button" class="tile-dots" data-tm-toggle aria-label="Mais opções" aria-expanded="${open}">${PixelIcons.icon('dots')}</button>` : ''}
+          ${have ? `<button type="button" class="tile-dots" data-tm-toggle aria-label="Mais opções para ${esc(r.name)}" aria-expanded="${open}">${PixelIcons.icon('dots')}</button>` : ''}
         </div>
         ${open ? tileMenu(r) : ''}
       </article>`;
@@ -334,11 +334,11 @@ function ProfileView(root, { username = null, tab = 'profile', only = null } = {
         <span class="col-price small">${!have ? '<span class="miss-tag">não tenho</span>' : unit != null ? `${Prices.money(unit)} un.` : '<span class="muted">sem preço</span>'}</span>
         ${have && isMe ? `
           <div class="stepper">
-            <button type="button" data-step="-1" aria-label="Remover 1">${Icons.minus}</button>
+            <button type="button" data-step="-1" aria-label="Remover 1 cópia de ${esc(r.name)}">${Icons.minus}</button>
             <output>${r.qty}</output>
-            <button type="button" data-step="1" aria-label="Adicionar 1">${Icons.plus}</button>
+            <button type="button" data-step="1" aria-label="Adicionar 1 cópia de ${esc(r.name)}">${Icons.plus}</button>
           </div>
-          <button type="button" class="icon-btn icon-btn-danger" data-col-remove aria-label="Tirar da coleção">${Icons.trash}</button>`
+          <button type="button" class="icon-btn icon-btn-danger" data-col-remove aria-label="Tirar ${esc(r.name)} da coleção">${Icons.trash}</button>`
         : have ? `<span class="col-qty">${r.qty}×</span>` : ''}
       </li>`;
   }
@@ -363,7 +363,7 @@ function ProfileView(root, { username = null, tab = 'profile', only = null } = {
     const bar = `
       <div class="lb-bar">
         <div class="lb-top">
-          <span class="lb-count"><strong>${total}</strong> ${total === 1 ? 'carta' : 'cartas'}</span>
+          <span class="lb-count" aria-live="polite"><strong>${total}</strong> ${total === 1 ? 'carta' : 'cartas'}</span>
           <button type="button" class="lb-clear ${active ? '' : 'is-idle'}" data-col-clear ${active ? '' : 'tabindex="-1" aria-hidden="true"'}>${Icons.x} Limpar filtros</button>
         </div>
         <div class="lb-filters">
@@ -377,10 +377,10 @@ function ProfileView(root, { username = null, tab = 'profile', only = null } = {
           <select class="lb-filter" multiple data-col="show" data-label="Coleção" data-default="have" aria-label="Coleção">${mopt('have', 'tenho', col.show)}${mopt('missing', 'não tenho', col.show)}</select>
           <select class="lb-filter lb-sort" data-col="sort" data-static="Ordem" aria-label="Ordenar">${opt('release_new', 'mais nova', col.sort)}${opt('release_old', 'mais antiga', col.sort)}${opt('added_new', 'adicionadas recentemente', col.sort)}${opt('added_old', 'adicionadas há mais tempo', col.sort)}${opt('expensive', 'mais caras', col.sort)}${opt('cheap', 'mais baratas', col.sort)}${opt('name', 'nome (A–Z)', col.sort)}</select>
           <span class="lb-view" role="group" aria-label="Visualização">
-            <button type="button" class="lb-view-btn ${view() === 'grid' ? 'is-on' : ''}" data-col-view="grid" aria-pressed="${view() === 'grid'}" title="Galeria">${PixelIcons.icon('viewGrid')}</button>
-            <button type="button" class="lb-view-btn ${view() === 'list' ? 'is-on' : ''}" data-col-view="list" aria-pressed="${view() === 'list'}" title="Lista">${PixelIcons.icon('viewList')}</button>
+            <button type="button" class="lb-view-btn ${view() === 'grid' ? 'is-on' : ''}" data-col-view="grid" aria-pressed="${view() === 'grid'}" aria-label="Visualização em galeria" title="Galeria">${PixelIcons.icon('viewGrid')}</button>
+            <button type="button" class="lb-view-btn ${view() === 'list' ? 'is-on' : ''}" data-col-view="list" aria-pressed="${view() === 'list'}" aria-label="Visualização em lista" title="Lista">${PixelIcons.icon('viewList')}</button>
           </span>
-          <button type="button" class="lb-like ${col.liked ? 'is-on' : ''}" data-col-liked aria-pressed="${!!col.liked}" title="${col.liked ? 'Mostrando só as curtidas' : 'Só as cartas que curti'}">${PixelIcons.icon('heart')}</button>
+          <button type="button" class="lb-like ${col.liked ? 'is-on' : ''}" data-col-liked aria-pressed="${!!col.liked}" aria-label="Só as cartas que curti" title="${col.liked ? 'Mostrando só as curtidas' : 'Só as cartas que curti'}">${PixelIcons.icon('heart')}</button>
         </div>
       </div>`;
 
@@ -398,7 +398,7 @@ function ProfileView(root, { username = null, tab = 'profile', only = null } = {
     }
     const note = '';
     const loadingMore = showMissing && !needScope && missing.loading && total ? '<p class="muted small lb-note">Buscando as que faltam…</p>' : '';
-    return `${bar}<div class="lb-results">${note}${loadingMore}${body}</div>`;
+    return `<h2 class="sr-only">Coleção</h2>${bar}<div class="lb-results">${note}${loadingMore}${body}</div>`;
   }
 
   // Atualiza só o total, o "Limpar filtros", as opções que mudaram e os resultados — sem redesenhar a barra
@@ -422,10 +422,10 @@ function ProfileView(root, { username = null, tab = 'profile', only = null } = {
   // ---------- Aba Decks ----------
   let deckSort = 'updated_new';
   function decksTab() {
-    const count = `<span class="lb-count"><span><strong>${decks.length}</strong> ${decks.length === 1 ? 'deck' : 'decks'}</span></span>`;
+    const count = `<span class="lb-count" aria-live="polite"><span><strong>${decks.length}</strong> ${decks.length === 1 ? 'deck' : 'decks'}</span></span>`;
     const sortSel = `<select class="lb-filter lb-sort" data-deck-sort data-static="Ordem" aria-label="Ordenar decks">${Object.entries(DeckCards.SORTS).map(([k, [label]]) => opt(k, label, deckSort)).join('')}</select>`;
     const add = isMe ? `<button type="button" class="btn btn-primary btn-sm" data-action="new-deck">${Icons.plus} Novo deck</button>` : '';
-    const bar = `<div class="lb-bar pf-deck-bar">${count}<div class="pf-deck-tools">${sortSel}${add}</div></div>`;
+    const bar = `<h2 class="sr-only">Decks</h2><div class="lb-bar pf-deck-bar">${count}<div class="pf-deck-tools">${sortSel}${add}</div></div>`;
     if (!decks.length) {
       return `${bar}<div class="empty empty-hero">
         <svg viewBox="0 0 32 32" class="empty-ball" aria-hidden="true"><circle cx="16" cy="16" r="14" fill="none" stroke="currentColor" stroke-width="2"/><path d="M2 16h9m10 0h9" stroke="currentColor" stroke-width="2"/><circle cx="16" cy="16" r="4.5" fill="none" stroke="currentColor" stroke-width="2"/></svg>
@@ -443,10 +443,10 @@ function ProfileView(root, { username = null, tab = 'profile', only = null } = {
   // ---------- Aba Lists (mesmo formato dos decks) ----------
   let listSort = 'updated_new';
   function listsTab() {
-    const count = `<span class="lb-count"><span><strong>${lists.length}</strong> ${lists.length === 1 ? 'lista' : 'listas'}</span></span>`;
+    const count = `<span class="lb-count" aria-live="polite"><span><strong>${lists.length}</strong> ${lists.length === 1 ? 'lista' : 'listas'}</span></span>`;
     const sortSel = `<select class="lb-filter lb-sort" data-list-sort data-static="Ordem" aria-label="Ordenar listas">${Object.entries(DeckCards.SORTS).map(([k, [label]]) => opt(k, label, listSort)).join('')}</select>`;
     const add = isMe ? `<button type="button" class="btn btn-primary btn-sm" data-action="new-list">${Icons.plus} Nova lista</button>` : '';
-    const bar = `<div class="lb-bar pf-deck-bar">${count}<div class="pf-deck-tools">${sortSel}${add}</div></div>`;
+    const bar = `<h2 class="sr-only">Listas</h2><div class="lb-bar pf-deck-bar">${count}<div class="pf-deck-tools">${sortSel}${add}</div></div>`;
     if (!lists.length) return `${bar}<div class="empty"><p><strong>Nenhuma lista.</strong></p></div>`;
     // A Buylist fica sempre primeiro.
     const rank = (l) => (l.system === 'buylist' ? 2 : l.system === 'likes' ? 1 : 0);
@@ -459,8 +459,8 @@ function ProfileView(root, { username = null, tab = 'profile', only = null } = {
     const list = friends.length
       ? `<div class="pf-friends">${friends.map((f) => `
           <a class="pf-friend" href="#/u/${encodeURIComponent(f.username)}">${ProfileUI.avatar(f, 'avatar-md')}<span><strong>${esc(ProfileUI.name(f))}</strong><br><span class="muted small">@${esc(f.username)}</span></span></a>`).join('')}</div>`
-      : '';
-    return list;
+      : `<div class="empty"><p><strong>${isMe ? 'Você ainda não adicionou amigos.' : 'Nenhum amigo por aqui.'}</strong></p>${isMe ? '<p class="muted">Visite o perfil de outros treinadores para adicioná-los como amigos.</p>' : ''}</div>`;
+    return `<h2 class="sr-only">Amigos</h2>${list}`;
   }
 
   // ---------- Aba Stats ----------
@@ -482,17 +482,26 @@ function ProfileView(root, { username = null, tab = 'profile', only = null } = {
         ${StatsUI.CARDS.map(([id, label]) => `<label class="st-row"><input type="checkbox" data-st="${id}" ${hidden.has(id) ? '' : 'checked'}><span>${esc(label)}</span><code>[stats=${id}]</code></label>`).join('')}
         <p class="dk-hint">Os 4 números juntos: <code>[stats=kpis]</code></p>
       </div>`,
-      footer: '<button type="button" class="btn btn-ghost" data-close>Cancelar</button><button type="button" class="btn btn-primary btn-save" data-ok>Salvar</button>',
+      footer: '<button type="button" class="btn btn-ghost" data-close>Fechar</button><button type="button" class="btn btn-primary btn-save" data-ok>Salvar</button>',
     });
-    m.foot.querySelector('[data-ok]').addEventListener('click', async () => {
+    // Salvar grava e deixa a janela aberta (a aba Estatísticas atrás já mostra a escolha).
+    m.foot.querySelector('[data-ok]').addEventListener('click', async (e) => {
+      const btn = e.currentTarget;
+      btn.disabled = true;
       const off = [...m.body.querySelectorAll('[data-st]')].filter((c) => !c.checked).map((c) => c.dataset.st);
-      await Auth.updateProfile({ statsHidden: off });
-      m.close();
+      try { await Auth.updateProfile({ statsHidden: off }); UI.toast('Quadros salvos.', { type: 'success', timeout: 1800 }); }
+      catch { UI.toast('Não foi possível salvar.', { type: 'error' }); }
+      btn.disabled = false;
     });
   }
 
   // loading: mostra o cabeçalho e a pokébola no lugar do conteúdo (troca de aba).
+  // O conteúdo é refeito com innerHTML: o controle que estava focado (aba, +/−, curtir…) volta a ter o foco no HTML novo.
   function render(loading = false) {
+    UI.keepFocus(root, () => draw(loading));
+  }
+
+  function draw(loading) {
     const accent = user.accent || '#a3160b';
     const body = loading
       ? `<div class="pf-loading" style="min-height:${keepH}px">${POKEBALL_LOADER}</div>`
@@ -514,7 +523,7 @@ function ProfileView(root, { username = null, tab = 'profile', only = null } = {
       // Mesmo cabeçalho: troca só a barra de abas e o conteúdo (a capa e o avatar não piscam).
       pf.setAttribute('style', style);
       const nav = pf.querySelector('.pf-tabs'), newNav = (top.match(navRe) || [''])[0];
-      if (nav && newNav && nav.outerHTML !== newNav) nav.outerHTML = newNav;
+      if (nav && newNav && nav.outerHTML !== newNav) syncTabs(nav, newNav);
       const b = pf.querySelector(':scope > .pf-body');
       b.className = bodyCls;
       b.dataset.tab = tab;
@@ -537,6 +546,21 @@ function ProfileView(root, { username = null, tab = 'profile', only = null } = {
       if (sel) { PxSelect.enhance(sel); sel._pxsOpen?.(query, idx); }
     }
     if (tab === 'friends' && isMe) fillUserList();
+  }
+
+  // Atualiza a barra de abas no lugar (aria-current e botão Editar), sem recriar os links:
+  // quem navega por teclado continua com o foco na aba que acabou de ativar.
+  function syncTabs(nav, html) {
+    const fresh = Object.assign(document.createElement('template'), { innerHTML: html }).content.firstElementChild;
+    const hrefs = (n) => [...n.querySelectorAll('a')].map((x) => x.getAttribute('href')).join('|');
+    if (!fresh || hrefs(nav) !== hrefs(fresh)) { nav.replaceWith(fresh); return; }
+    const mine = [...nav.querySelectorAll('a')], theirs = [...fresh.querySelectorAll('a')];
+    mine.forEach((a, i) => {
+      if (theirs[i].hasAttribute('aria-current')) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+    });
+    const end = nav.querySelector('.pf-tabs-end'), freshEnd = fresh.querySelector('.pf-tabs-end');
+    if (end && !freshEnd) end.remove();
+    else if (!end && freshEnd) nav.append(freshEnd);
   }
 
   // Carrosséis dentro do "Sobre mim" usam o mesmo tamanho das seções Cartas em destaque / Pokémon favoritos.
@@ -619,6 +643,7 @@ function ProfileView(root, { username = null, tab = 'profile', only = null } = {
       return UI.toast(`"${r.name}" saiu da coleção.`, { action: { label: 'Desfazer', onClick: () => Collection.setQty(r, r.lang, r.qty) } });
     }
     if (e.target.closest('[data-col-clear]')) {
+      clearTimeout(colSearchTimer);
       Object.assign(col, { q: '', cat: [], type: [], gen: [], set: [], ill: [], lang: [], show: ['have'], liked: false });
       return render();
     }
@@ -664,14 +689,27 @@ function ProfileView(root, { username = null, tab = 'profile', only = null } = {
     }
   };
 
+  // Esc fecha o menu "⋮" da carta e devolve o foco ao botão que o abriu.
+  root.onkeydown = (e) => {
+    if (e.key !== 'Escape' || !openMenu || !e.target.closest?.('.tile-menu, [data-tm-toggle]')) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const key = openMenu;
+    openMenu = null;
+    render();
+    [...root.querySelectorAll('.tile[data-key]')].find((t) => t.dataset.key === key)?.querySelector('[data-tm-toggle]')?.focus();
+  };
+
+  let colSearchTimer = null;
   root.oninput = (e) => {
     if (e.target.matches('[data-col-q]')) {
-      col.q = e.target.value.trim().toLowerCase();
-      const pos = e.target.selectionStart;
-      render();
-      const input = root.querySelector('[data-col-q]');
-      input.focus();
-      input.setSelectionRange(pos, pos);
+      const val = e.target.value.trim().toLowerCase();
+      clearTimeout(colSearchTimer);
+      colSearchTimer = setTimeout(() => {
+        if (!alive) return;
+        col.q = val;
+        refreshCollection();
+      }, 300);
     }
   };
   root.onchange = (e) => {
@@ -729,9 +767,10 @@ function ProfileView(root, { username = null, tab = 'profile', only = null } = {
   return {
     destroy: () => {
       alive = false;
+      clearTimeout(colSearchTimer);
       ro.disconnect();
       offs.forEach((off) => off());
-      root.onclick = root.oninput = root.onchange = root.onsubmit = null;
+      root.onclick = root.oninput = root.onchange = root.onsubmit = root.onkeydown = null;
     },
   };
 }

@@ -19,6 +19,18 @@ const StatsUI = (() => {
 
   const unit = (r, rates) => Prices.unitBRL(r.price, rates);
 
+  function formatRateDate(raw) {
+    if (!raw) return '';
+    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(raw));
+    return m ? `${m[3]}/${m[2]}/${m[1]}` : String(raw);
+  }
+
+  function priceNote(rates) {
+    const d = formatRateDate(rates?.date);
+    const text = `Valores estimados em BRL · Cardmarket/TCGplayer via TCGdex${d ? ` · Cotação de ${d}` : ''}`;
+    return `<p class="stat-price-note muted small">${esc(text)}</p>`;
+  }
+
   function groupBy(rows, keyFn, rates) {
     const map = new Map();
     rows.forEach((r) => {
@@ -68,13 +80,21 @@ const StatsUI = (() => {
   async function collectionHistory({ collection, rates, owner, isMe }) {
     if (!collection.length || !rates) return { avg: {}, saved: {} };
     const rows = collection;
-    const fulls = [];
-    for (let i = 0; i < rows.length; i += 8) { // até 8 buscas ao mesmo tempo
-      fulls.push(...await Promise.all(rows.slice(i, i + 8).map((r) => PriceHistory.card(r.id, r.lang || 'pt'))));
+    // RNF03: limita buscas ao vivo às 15 cartas de maior valor total para evitar N+1 requisições em coleções grandes.
+    const ranked = rows
+      .map((r, idx) => ({ r, idx, val: (unit(r, rates) || 0) * r.qty }))
+      .sort((a, b) => b.val - a.val)
+      .slice(0, 15);
+    const fetched = new Map();
+    for (let i = 0; i < ranked.length; i += 8) { // até 8 buscas ao mesmo tempo
+      const batch = ranked.slice(i, i + 8);
+      const res = await Promise.all(batch.map(({ r }) => PriceHistory.card(r.id, r.lang || 'pt')));
+      batch.forEach(({ idx }, j) => { fetched.set(idx, res[j]); });
     }
     const perCard = rows.map((r, i) => {
-      const avg = fulls[i] ? PriceHistory.fromAverages(fulls[i], rates) : {};
-      const now = fulls[i] ? Prices.unitBRL(Prices.fromCard(fulls[i]), rates) : null;
+      const full = fetched.get(i) || null;
+      const avg = full ? PriceHistory.fromAverages(full, rates) : {};
+      const now = full ? Prices.unitBRL(Prices.fromCard(full), rates) : null;
       return { r, avg, fallback: now ?? unit(r, rates) ?? 0 };
     });
     // Todos os dias que aparecem nas médias (e hoje); carta sem a média daquele dia usa o preço atual.
@@ -98,7 +118,8 @@ const StatsUI = (() => {
     if (id === 'chart') {
       return `<section class="pf-section stat-card stat-chart-card"><h2 class="px-title">${esc(TITLE.chart)}</h2>
         <div class="stat-chart"></div>
-        ${PriceHistory.periodButtons(30)}</section>`;
+        ${PriceHistory.periodButtons(30)}
+        ${priceNote(rates)}</section>`;
     }
     if (id === 'by-lang') return bars(TITLE[id], groupBy(collection, (r) => r.lang, rates), (k) => Api.LANGS[k] || k);
     if (id === 'by-rarity') return bars(TITLE[id], groupBy(collection, (r) => (r.rarity && r.rarity !== 'None' ? r.rarity : 'Sem raridade'), rates), Api.rarityName);
@@ -106,9 +127,9 @@ const StatsUI = (() => {
     if (id === 'top') {
       const top = collection.map((r) => ({ r, u: unit(r, rates) })).filter((x) => x.u != null).sort((a, b) => b.u - a.u).slice(0, 10);
       return `<section class="pf-section stat-card"><h2 class="px-title">${esc(TITLE.top)}</h2>
-        ${top.length ? `<table class="px-table stat-table"><thead><tr><th>Carta</th><th>Idioma</th><th>Qtd.</th><th>Unidade</th><th>Total</th></tr></thead><tbody>
+        ${top.length ? `<div class="table-scroll" tabindex="0" role="region" aria-label="Cartas mais valiosas"><table class="px-table stat-table"><caption class="sr-only">Cartas mais valiosas da coleção</caption><thead><tr><th scope="col">Carta</th><th scope="col">Idioma</th><th scope="col">Qtd.</th><th scope="col">Unidade</th><th scope="col">Total</th></tr></thead><tbody>
         ${top.map(({ r, u }) => `<tr><td>${esc(r.name)} <span class="muted">${esc(r.setName || '')}</span></td><td>${esc(r.lang)}</td><td>${r.qty}</td><td>${Prices.money(u)}</td><td>${Prices.money(u * r.qty)}</td></tr>`).join('')}
-        </tbody></table>` : '<p class="pxc-empty">Sem preços para mostrar.</p>'}</section>`;
+        </tbody></table></div>` : '<p class="pxc-empty">Sem preços para mostrar.</p>'}</section>`;
     }
     return '';
   }
@@ -143,10 +164,12 @@ const StatsUI = (() => {
       c.dataset.drawn = '1';
       c.innerHTML = Loader.html();
       const { avg, saved } = await collectionHistory(data);
+      if (!c.isConnected) return;
       let period = 30, chart = null;
       const draw = () => {
         chart?.destroy();
-        chart = PxChart.line(c, PriceHistory.points(avg, saved, period), { format: (v) => Prices.money(v), height: 220, empty: 'Adicione cartas à coleção para ver o gráfico.' });
+        const periodLabel = Number.isFinite(period) ? `${period} dias` : 'todo o período';
+        chart = PxChart.line(c, PriceHistory.points(avg, saved, period), { format: (v) => Prices.money(v), height: 220, title: `Evolução do valor da coleção (${periodLabel})`, empty: 'Adicione cartas à coleção para ver o gráfico.' });
       };
       draw();
       c.parentElement.querySelector('.pxc-periods')?.addEventListener('click', (e) => {
@@ -169,6 +192,7 @@ const StatsUI = (() => {
     const pair = ['by-lang', 'by-rarity'].filter(show);
     if (pair.length) out.push(`<div class="pf-cols">${pair.map((id) => card(id, data)).join('')}</div>`);
     ['by-set', 'top'].filter(show).forEach((id) => out.push(card(id, data)));
+    if (!show('chart') && out.length) out.push(priceNote(data.rates));
     return out.join('');
   }
 

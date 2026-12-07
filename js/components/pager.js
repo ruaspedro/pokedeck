@@ -12,14 +12,15 @@ const Pager = (() => {
       prev = n;
     });
     return `<nav class="pager" aria-label="Páginas">
+      <span class="sr-only">Página ${cur} de ${last}</span>
       <button type="button" class="pager-btn" data-page="1" ${cur <= 1 ? 'disabled' : ''} title="Primeira página" aria-label="Primeira página">${PixelIcons.icon('first')}</button>
       <button type="button" class="pager-btn" data-page="${cur - 1}" ${cur <= 1 ? 'disabled' : ''} title="Página anterior" aria-label="Página anterior">${PixelIcons.icon('left')}</button>
       ${parts.join('')}
       <button type="button" class="pager-btn" data-page="${cur + 1}" ${cur >= last ? 'disabled' : ''} title="Próxima página" aria-label="Próxima página">${PixelIcons.icon('right')}</button>
       <button type="button" class="pager-btn" data-page="last" ${cur >= last ? 'disabled' : ''} title="Última página" aria-label="Última página">${PixelIcons.icon('last')}</button>
       <form class="pager-go" data-pager-go>
-        <label><span>Ir para</span><input type="number" min="1" max="${last}" inputmode="numeric" value="${cur}" aria-label="Número da página"></label>
-        <button type="submit" class="pager-btn">Ir</button>
+        <label><span>Ir para página</span><input type="number" min="1" max="${last}" inputmode="numeric" value="${cur}"></label>
+        <button type="submit" class="pager-btn" aria-label="Ir para a página informada">Ir</button>
       </form>
     </nav>`;
   }

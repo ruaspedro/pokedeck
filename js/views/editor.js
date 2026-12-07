@@ -14,7 +14,7 @@ function EditorView(root, id, kind = 'deck') {
   if (!saved) {
     root.innerHTML = `
       <section class="page"><div class="empty empty-hero">
-        ${Icons.alert}<h2>${isList ? 'Lista não encontrada' : 'Deck não encontrado'}</h2>
+        ${Icons.alert}<h1>${isList ? 'Lista não encontrada' : 'Deck não encontrado'}</h1>
         <p class="muted">Ele pode ter sido excluído ou criado em outro navegador.</p>
         <a class="btn btn-primary" href="${S.back}">${Icons.back} ${S.backLabel}</a>
       </div></section>`;
@@ -36,20 +36,22 @@ function EditorView(root, id, kind = 'deck') {
   const unit = (c) => Prices.unitBRL(c.price, rates);
   const total = () => deck.cards.reduce((n, c) => n + c.qty, 0);
 
+  const titlePrefix = isList ? 'Editor de lista' : 'Editor de deck';
   root.innerHTML = `
     <section class="editor ${isList ? 'is-list' : ''}">
+      <h1 class="sr-only" data-editor-title>${titlePrefix}${deck.name ? `: ${esc(deck.name)}` : ''}</h1>
       <div class="editor-head">
         <div class="editor-head-main">
           <a class="btn btn-ghost btn-sm" href="${S.back}">${Icons.back} ${S.backLabel}</a>
           <div class="deck-name-wrap">
             <label for="deck-name" class="sr-only">Nome ${isList ? 'da lista' : 'do deck'}</label>
-            <input id="deck-name" class="deck-name" type="text" maxlength="40" value="${esc(deck.name)}" placeholder="Nome ${isList ? 'da lista' : 'do deck'}">
+            <input id="deck-name" class="deck-name" type="text" maxlength="40" value="${esc(deck.name)}" placeholder="Nome ${isList ? 'da lista' : 'do deck'}" aria-describedby="deck-name-error">
             <span class="deck-name-icon" aria-hidden="true">${Icons.edit}</span>
-            <span class="field-error deck-name-error" aria-live="polite"></span>
+            <span id="deck-name-error" class="field-error deck-name-error" aria-live="polite"></span>
           </div>
         </div>
         <div class="editor-actions">
-          <button type="button" class="btn btn-ghost btn-sm" data-action="export">${Icons.list} <span class="hide-sm">Copiar lista</span></button>
+          <button type="button" class="btn btn-ghost btn-sm" data-action="export" aria-label="Copiar lista">${Icons.list} <span class="hide-sm">Copiar lista</span></button>
           <button type="button" class="btn btn-primary btn-sm btn-save" data-action="save" title="Salvar (Ctrl+S)">${Icons.save} <span class="save-label">Salvar</span></button>
           <button type="button" class="btn btn-ghost btn-sm editor-gear" data-action="deck-settings" title="Configurações ${isList ? 'da lista' : 'do deck'}" aria-label="Configurações ${isList ? 'da lista' : 'do deck'}">${PixelIcons.icon('cog')}</button>
         </div>
@@ -64,6 +66,7 @@ function EditorView(root, id, kind = 'deck') {
       </div>
     </section>`;
 
+  const editorTitle = root.querySelector('[data-editor-title]');
   const nameInput = root.querySelector('#deck-name');
   const nameError = root.querySelector('.deck-name-error');
   const saveBtn = root.querySelector('[data-action="save"]');
@@ -153,7 +156,7 @@ function EditorView(root, id, kind = 'deck') {
     const active = isActive();
     return `
       <div class="lb-top">
-        <span class="lb-count"></span>
+        <span class="lb-count" aria-live="polite"></span>
         <button type="button" class="lb-clear ${active ? '' : 'is-idle'}" data-f-clear ${active ? '' : 'tabindex="-1" aria-hidden="true"'}>${Icons.x} Limpar filtros</button>
         <button type="button" class="btn btn-primary btn-sm ed-add" data-action="add-cards">${Icons.plus} Adicionar cartas</button>
       </div>
@@ -167,7 +170,7 @@ function EditorView(root, id, kind = 'deck') {
         <select class="lb-filter" multiple data-f="ill" data-label="Ilustrador" aria-label="Ilustrador">${[...new Set([...f.ill, ...deck.cards.map((c) => c.illustrator).filter(Boolean)])].sort((a, b) => a.localeCompare(b)).map((n) => mopt(n, n, f.ill)).join('')}</select>
         <select class="lb-filter" multiple data-f="show" data-label="Coleção" aria-label="Coleção">${mopt('have', 'tenho', f.show)}${mopt('missing', 'não tenho', f.show)}</select>
         <select class="lb-filter lb-sort" data-f="sort" data-static="Ordem" aria-label="Ordenar">${opt('', 'padrão', f.sort)}${opt('name', 'nome (A–Z)', f.sort)}${opt('expensive', 'mais caras', f.sort)}${opt('cheap', 'mais baratas', f.sort)}${opt('qty', 'mais cópias', f.sort)}</select>
-        <button type="button" class="lb-like ${f.liked ? 'is-on' : ''}" data-f-liked aria-pressed="${!!f.liked}" title="Só as cartas que curti">${PixelIcons.icon('heart')}</button>
+        <button type="button" class="lb-like ${f.liked ? 'is-on' : ''}" data-f-liked aria-pressed="${!!f.liked}" aria-label="Só cartas que curti" title="Só as cartas que curti">${PixelIcons.icon('heart')}</button>
       </div>`;
   }
 
@@ -202,20 +205,25 @@ function EditorView(root, id, kind = 'deck') {
     const own = ownedOf(c);
     const check = isList ? { ok: true } : Rules.canAdd(deck, c);
     const price = Prices.short(c.price, rates);
+    const ownBadge = own === 0
+      ? `<span class="own-badge is-missing" title="Você não tem esta carta na coleção (faltam ${c.qty})">${Icons.alert} Falta ${c.qty}<span class="sr-only"> na coleção</span></span>`
+      : own >= c.qty
+        ? `<span class="own-badge is-full" title="Na sua coleção: ${own} de ${c.qty}">${Icons.check} ${own}/${c.qty}<span class="sr-only"> na coleção (completo)</span></span>`
+        : `<span class="own-badge is-partial" title="Na sua coleção: ${own} de ${c.qty} (faltam ${c.qty - own})">${Icons.alert} ${own}/${c.qty}<span class="sr-only"> na coleção (faltam ${c.qty - own})</span></span>`;
     return `
       <article class="tile ed-tile ${highlight ? 'flash' : ''} ${own ? '' : 'is-unowned'}" role="listitem" data-key="${esc(key)}">
         <button type="button" class="tile-img" data-action="detail" aria-label="Ver detalhes de ${esc(c.name)}"><img loading="lazy" src="${esc(Api.image(c.image))}" alt=""></button>
         <span class="qty-badge" aria-label="${c.qty} ${isList ? 'na lista' : 'no deck'}">${c.qty}×</span>
-        ${own ? `<span class="own-badge ${own >= c.qty ? 'is-full' : ''}" title="Na sua coleção: ${own}">${Icons.check}${own}</span>` : ''}
+        ${ownBadge}
         <div class="tile-foot">
           <span class="tile-name" title="${esc(c.name)}">${esc(c.name)}</span>
           ${isList && langOf(c) !== 'pt' ? `<span class="lang-chip">${esc(langOf(c))}</span>` : ''}
         </div>
         <div class="ed-tile-row">
           <div class="stepper" role="group" aria-label="Quantidade de ${esc(c.name)}">
-            <button type="button" data-action="dec" aria-label="Remover uma cópia">${Icons.minus}</button>
+            <button type="button" data-action="dec" aria-label="Remover uma cópia de ${esc(c.name)}">${Icons.minus}</button>
             <output>${c.qty}</output>
-            <button type="button" data-action="inc" aria-label="Adicionar uma cópia" aria-disabled="${!check.ok}" title="${esc(check.ok ? 'Adicionar uma cópia' : check.reason)}">${Icons.plus}</button>
+            <button type="button" data-action="inc" aria-label="Adicionar uma cópia de ${esc(c.name)}" aria-disabled="${!check.ok}" title="${esc(check.ok ? 'Adicionar uma cópia' : check.reason)}">${Icons.plus}</button>
           </div>
           ${price ? `<span class="ed-price">${esc(price)}</span>` : ''}
           <button type="button" class="icon-btn icon-btn-danger" data-action="remove" aria-label="Remover todas as cópias de ${esc(c.name)}" title="Remover">${Icons.trash}</button>
@@ -337,14 +345,22 @@ function EditorView(root, id, kind = 'deck') {
     if (!btn) return;
     const action = btn.dataset.action;
     if (action === 'add-cards') return openAdder();
-    const key = btn.closest('.ed-tile')?.dataset.key;
+    const tileEl = btn.closest('.ed-tile');
+    const key = tileEl?.dataset.key;
     const entry = deck.cards.find((c) => keyOf(c) === key);
     if (!entry) return;
+    const tilesBefore = [...results.querySelectorAll('.ed-tile[data-key]')];
+    const tileIdx = tilesBefore.indexOf(tileEl);
+    const willRemove = action === 'remove' || (action === 'dec' && entry.qty <= 1);
     if (action === 'inc') addEntry(entry, langOf(entry));
     if (action === 'dec') removeOne(key);
     if (action === 'remove') removeAll(key);
     if (action === 'detail') openDetail(entry);
-    if (action === 'inc' || action === 'dec') {
+    if (willRemove) {
+      const tilesAfter = [...results.querySelectorAll('.ed-tile[data-key]')];
+      const nextTile = tilesAfter[Math.min(tileIdx, tilesAfter.length - 1)];
+      (nextTile?.querySelector('[data-action="detail"]') || bar.querySelector('[data-action="add-cards"]'))?.focus();
+    } else if (action === 'inc' || action === 'dec') {
       results.querySelector(`.ed-tile[data-key="${CSS.escape(key)}"] [data-action="${action}"]`)?.focus();
     }
   });
@@ -371,7 +387,7 @@ function EditorView(root, id, kind = 'deck') {
       title: isList ? 'Adicionar cartas à lista' : 'Adicionar cartas ao deck',
       size: 'xl',
       body: '<div class="adder"></div>',
-      footer: `<span class="adder-status"></span><button type="button" class="btn btn-primary" data-close>Concluir</button>`,
+      footer: `<span class="adder-status" aria-live="polite"></span><button type="button" class="btn btn-primary" data-close>Concluir</button>`,
       onClose: () => { adder = null; },
     });
     const status = () => {
@@ -395,13 +411,20 @@ function EditorView(root, id, kind = 'deck') {
   deckPane.addEventListener('click', (e) => {
     const x = e.target.closest('[data-dismiss]');
     if (!x) return;
+    const allDismiss = [...deckPane.querySelectorAll('[data-dismiss]')];
+    const idx = allDismiss.indexOf(x);
     dismissed.add(x.dataset.dismiss);
     renderAll();
+    const remaining = [...deckPane.querySelectorAll('[data-dismiss]')];
+    const nextBtn = remaining[Math.min(idx, remaining.length - 1)];
+    (nextBtn || bar.querySelector('[data-action="add-cards"]') || nameInput)?.focus();
   });
 
   // ---------- Nome ----------
   nameInput.addEventListener('input', () => {
     deck.name = nameInput.value;
+    const trimmed = deck.name.trim();
+    if (editorTitle) editorTitle.textContent = trimmed ? `${titlePrefix}: ${trimmed}` : titlePrefix;
     nameError.textContent = '';
     nameInput.removeAttribute('aria-invalid');
     setDirty(true);
@@ -419,6 +442,7 @@ function EditorView(root, id, kind = 'deck') {
     }
     deck.name = name;
     nameInput.value = name;
+    if (editorTitle) editorTitle.textContent = `${titlePrefix}: ${name}`;
     const errors = isList ? [] : Rules.validate(deck).filter((i) => i.level === 'error');
     if (errors.length) {
       const ok = await UI.confirm({
@@ -455,7 +479,7 @@ function EditorView(root, id, kind = 'deck') {
   async function exportList() {
     const text = listText();
     if (await UI.copyText(text)) UI.toast('Lista copiada para a área de transferência.', { type: 'success' });
-    else UI.openModal({ title: isList ? 'Cartas da lista' : 'Lista do deck', body: `<textarea class="export-box" readonly rows="14">${esc(text)}</textarea>` });
+    else UI.openModal({ title: isList ? 'Cartas da lista' : 'Lista do deck', body: `<textarea class="export-box" readonly rows="14" aria-label="Lista em texto">${esc(text)}</textarea>` });
   }
 
   // ---------- Configurações: capa, visibilidade, valor (listas), exportar/importar e excluir ----------
@@ -498,9 +522,9 @@ function EditorView(root, id, kind = 'deck') {
           <section class="dk-sec">
             <h3 class="dk-sec-title">Importar</h3>
             <p class="dk-hint">Cole uma lista (uma carta por linha, ex.: <code>4 Pikachu (sv01-063)</code>) ou carregue um arquivo .txt.</p>
-            <textarea class="px-input dk-import" rows="5" spellcheck="false" placeholder="4 Pikachu (sv01-063)&#10;2 Pesquisa de Professores (sv01-189)"></textarea>
+            <textarea class="px-input dk-import" rows="5" spellcheck="false" aria-label="Lista de cartas para importar" placeholder="4 Pikachu (sv01-063)&#10;2 Pesquisa de Professores (sv01-189)"></textarea>
             <div class="dk-row dk-import-row">
-              <label class="btn btn-ghost btn-sm dk-file">${Icons.plus} Carregar arquivo<input type="file" accept=".txt,text/plain" hidden></label>
+              <label class="btn btn-ghost btn-sm dk-file">${Icons.plus} Carregar arquivo<input type="file" accept=".txt,text/plain" class="sr-only"></label>
               <button type="button" class="btn btn-primary btn-sm dk-import-btn" data-dk="import">Importar</button>
               <label class="px-check"><input type="checkbox" data-dk-replace> Substituir as cartas atuais</label>
             </div>
@@ -515,17 +539,33 @@ function EditorView(root, id, kind = 'deck') {
       const on = b.dataset.vis === vis();
       b.classList.toggle('is-on', on);
       b.setAttribute('aria-checked', String(on));
+      b.tabIndex = on ? 0 : -1;
     });
     paintVis();
+    const visGroup = body.querySelector('.dk-vis');
+    visGroup.addEventListener('keydown', (e) => {
+      if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) return;
+      const btns = [...visGroup.querySelectorAll('[data-vis]')];
+      const i = btns.indexOf(document.activeElement);
+      if (i < 0) return;
+      e.preventDefault();
+      const dir = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : -1;
+      const next = btns[(i + dir + btns.length) % btns.length];
+      deck.visibility = next.dataset.vis;
+      S.patch(deck.id, { visibility: deck.visibility });
+      paintVis();
+      next.focus();
+      UI.toast(deck.visibility === 'private' ? `Privado: só você vê ${noun}.` : 'Público: aparece no seu perfil.', { type: 'success', timeout: 2200 });
+    });
     const paintCover = () => {
-      body.querySelector('.dk-cover-prev').innerHTML = DeckCards.cover(deck);
+      body.querySelector('.dk-cover-prev').innerHTML = DeckCards.cover(deck, isList ? 'list' : 'deck');
       const cur = deck.cover?.image ? 'image' : deck.cover?.card && deck.cards.some((c) => c.id === deck.cover.card) ? deck.cover.card : 'auto';
       const seen = new Set();
       const cards = deck.cards.filter((c) => !seen.has(c.id) && seen.add(c.id));
       body.querySelector('.dk-cover-opts').innerHTML = `
-        <button type="button" class="dk-cover-opt dk-cover-auto ${cur === 'auto' ? 'is-on' : ''}" data-cover="auto" title="Automática">Auto</button>
-        ${cur === 'image' ? `<button type="button" class="dk-cover-opt is-on" data-cover="image" title="Imagem enviada" style="background-image:url('${esc(deck.cover.image)}')"></button>` : ''}
-        ${cards.map((c) => `<button type="button" class="dk-cover-opt ${cur === c.id ? 'is-on' : ''}" data-cover="${esc(c.id)}" title="${esc(c.name)}"><img src="${esc(Api.image(c.image))}" alt="${esc(c.name)}" loading="lazy"></button>`).join('')}
+        <button type="button" class="dk-cover-opt dk-cover-auto ${cur === 'auto' ? 'is-on' : ''}" data-cover="auto" title="Automática" aria-label="Capa automática" aria-pressed="${cur === 'auto'}">Auto</button>
+        ${cur === 'image' ? `<button type="button" class="dk-cover-opt is-on" data-cover="image" title="Imagem enviada" aria-label="Imagem enviada" aria-pressed="true" style="background-image:url('${esc(deck.cover.image)}')"></button>` : ''}
+        ${cards.map((c) => `<button type="button" class="dk-cover-opt ${cur === c.id ? 'is-on' : ''}" data-cover="${esc(c.id)}" title="${esc(c.name)}" aria-label="Usar ${esc(c.name)} como capa" aria-pressed="${cur === c.id}"><img src="${esc(Api.image(c.image))}" alt="" loading="lazy"></button>`).join('')}
         ${cards.length ? '' : `<span class="dk-hint dk-cover-empty">Adicione cartas ${isList ? 'à lista' : 'ao deck'} para escolher uma delas.</span>`}`;
     };
     const setCover = (cover) => {

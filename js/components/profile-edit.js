@@ -41,7 +41,7 @@ const ProfileEdit = (() => {
     let aboutPreview = false; // aba Sobre mim: mostrando a prévia no lugar do editor
     let dexList = null; // lista da Pokédex (carregada sob demanda)
 
-    const initial = JSON.stringify(draft);
+    let initial = JSON.stringify(draft); // o que está salvo (muda a cada "Salvar")
     const dirty = () => JSON.stringify(draft) !== initial;
     let saveRef = null; // função de salvar (definida abaixo)
 
@@ -75,11 +75,11 @@ const ProfileEdit = (() => {
         if (!dirty()) return true;
         const choice = await askDiscard();
         if (choice === 'discard') return true;
-        if (choice === 'save') { await saveRef(); return false; } // salvar já fecha a janela
+        if (choice === 'save') return saveRef(); // "Salvar e sair": fecha só se salvou
         return false;
       },
       body: '<div class="pe"></div>',
-      footer: `<button type="button" class="btn btn-ghost" data-close>Cancelar</button><button type="button" class="btn btn-primary btn-save" data-save>Salvar</button>`,
+      footer: `<button type="button" class="btn btn-ghost" data-close>Fechar</button><button type="button" class="btn btn-primary btn-save" data-save>Salvar</button>`,
     });
     const root = m.body.querySelector('.pe');
 
@@ -94,7 +94,8 @@ const ProfileEdit = (() => {
         </div>
         <datalist id="pe-pronouns">${PRONOUNS.map((p) => `<option value="${p}">`).join('')}</datalist>
         ${field('location', 'Localização', 'maxlength="40" placeholder="Cidade, estado"')}
-        ${field('website', 'Site', 'type="url" maxlength="120" placeholder="https://"')}`;
+        ${field('website', 'Site', 'type="url" maxlength="120" placeholder="https://" aria-describedby="pe-website-err"')}
+        <span id="pe-website-err" class="field-error" aria-live="polite"></span>`;
     }
 
     // ---------- Imagens ----------
@@ -102,10 +103,10 @@ const ProfileEdit = (() => {
     // Primeiro a imagem padrão (capa xadrez / letra na cor de destaque), depois as enviadas.
     function thumbs(kind) {
       const def = kind === 'banner'
-        ? `<button type="button" class="pe-hist pe-hist-banner pf-banner-default ${draft.banner == null ? 'is-on' : ''}" data-hist="banner:default" title="Capa padrão" style="--accent:${esc(draft.accent)}"></button>`
-        : `<button type="button" class="pe-hist pe-hist-avatar pe-hist-def ${draft.avatar == null ? 'is-on' : ''}" data-hist="avatar:default" title="Foto padrão">${ProfileUI.avatar({ ...u, ...draft, avatar: null }, 'avatar-hist')}</button>`;
+        ? `<button type="button" class="pe-hist pe-hist-banner pf-banner-default ${draft.banner == null ? 'is-on' : ''}" data-hist="banner:default" title="Capa padrão" aria-label="Usar a capa padrão" aria-pressed="${draft.banner == null}" style="--accent:${esc(draft.accent)}"></button>`
+        : `<button type="button" class="pe-hist pe-hist-avatar pe-hist-def ${draft.avatar == null ? 'is-on' : ''}" data-hist="avatar:default" title="Foto padrão" aria-label="Usar a foto padrão" aria-pressed="${draft.avatar == null}">${ProfileUI.avatar({ ...u, ...draft, avatar: null }, 'avatar-hist')}</button>`;
       return def + history(kind).map((url, i) => `
-        <button type="button" class="pe-hist pe-hist-${kind} ${draft[kind] === url ? 'is-on' : ''}" data-hist="${kind}:${i}" title="Usar esta imagem" style="background-image:url('${esc(url)}')"></button>`).join('');
+        <button type="button" class="pe-hist pe-hist-${kind} ${draft[kind] === url ? 'is-on' : ''}" data-hist="${kind}:${i}" title="Usar esta imagem" aria-label="Usar ${kind === 'banner' ? 'a capa enviada' : 'a foto enviada'} ${i + 1} de ${history(kind).length}" aria-pressed="${draft[kind] === url}" style="background-image:url('${esc(url)}')"></button>`).join('');
     }
 
     function tabImages() {
@@ -163,10 +164,13 @@ const ProfileEdit = (() => {
       const others = stacked();
       const about = draft.sections.find((s) => s.id === 'about');
       const check = (s) => `<label><input type="checkbox" data-sec-visible="${s.id}" ${s.visible ? 'checked' : ''}> ${esc(ProfileUI.SECTIONS[s.id])}</label>`;
-      return others.map((s, j) => `<li>${check(s)}<span>
-          <button type="button" class="icon-btn" data-sec-move="${j}:-1" aria-label="Subir" ${j === 0 ? 'disabled' : ''}>${arrow('up')}</button>
-          <button type="button" class="icon-btn" data-sec-move="${j}:1" aria-label="Descer" ${j === others.length - 1 ? 'disabled' : ''}>${arrow('down')}</button>
-        </span></li>`).join('') + `<li class="pe-sec-about">${check(about)}<span>
+      return others.map((s, j) => {
+        const name = ProfileUI.SECTIONS[s.id];
+        return `<li>${check(s)}<span>
+          <button type="button" class="icon-btn" data-sec-move="${j}:-1" aria-label="Subir ${esc(name)}" ${j === 0 ? 'disabled' : ''}>${arrow('up')}</button>
+          <button type="button" class="icon-btn" data-sec-move="${j}:1" aria-label="Descer ${esc(name)}" ${j === others.length - 1 ? 'disabled' : ''}>${arrow('down')}</button>
+        </span></li>`;
+      }).join('') + `<li class="pe-sec-about">${check(about)}<span>
           <button type="button" class="icon-btn" data-about-side="left" aria-label="Sobre mim à esquerda" ${aboutLeft() ? 'disabled' : ''}>${arrow('left')}</button>
           <button type="button" class="icon-btn" data-about-side="right" aria-label="Sobre mim à direita" ${aboutLeft() ? '' : 'disabled'}>${arrow('right')}</button>
         </span></li>`;
@@ -212,8 +216,11 @@ const ProfileEdit = (() => {
         if (!row) return;
         row.hidden = !hasTag(kind);
         if (row.hidden || row.querySelector('input') === document.activeElement) return;
-        row.querySelector('input').value = tagSize(kind);
-        row.querySelector('output').textContent = `${tagSize(kind)}px`;
+        const val = tagSize(kind);
+        const input = row.querySelector('input');
+        input.value = val;
+        input.setAttribute('aria-valuetext', `${val}px`);
+        row.querySelector('output').textContent = `${val}px`;
       });
     }
 
@@ -224,7 +231,7 @@ const ProfileEdit = (() => {
             <input name="aboutTitle" class="pe-about-title" maxlength="40" value="${esc(draft.aboutHideTitle ? '' : draft.aboutTitle || 'Sobre mim')}" placeholder="Sem título" title="Clique para mudar o título; apague tudo para não mostrar título" aria-label="Título do bloco Sobre mim (vazio = sem título)">
           </div>
           <label class="field field-inline pe-opacity"><span>Opacidade</span>
-            <input type="range" name="aboutOpacity" min="0" max="100" step="5" value="${draft.aboutOpacity}" aria-label="Opacidade do fundo do Sobre mim">
+            <input type="range" name="aboutOpacity" min="0" max="100" step="5" value="${draft.aboutOpacity}" aria-label="Opacidade do fundo do Sobre mim" aria-valuetext="${draft.aboutOpacity}%">
             <output data-opacity-out>${draft.aboutOpacity}%</output>
           </label>
           <button type="button" class="pe-bg-btn" data-about-bg title="Cor do fundo" aria-label="Cor do fundo do Sobre mim" style="--c:${esc(draft.aboutBg || DEFAULT_ABOUT_BG)};--c2:${esc(draft.aboutBgTo || draft.aboutBg || DEFAULT_ABOUT_BG)}"></button>
@@ -236,14 +243,14 @@ const ProfileEdit = (() => {
         </div>
         <div class="pe-sizes">${SIZE_KINDS.map(([kind, label, min, max]) => `
           <label class="field field-inline settings-dim pe-size" data-size-row="${kind}" ${hasTag(kind) ? '' : 'hidden'}><span>${label}</span>
-            <input type="range" min="${min}" max="${max}" step="5" value="${tagSize(kind)}" data-size-for="${kind}" aria-label="${label}">
+            <input type="range" min="${min}" max="${max}" step="5" value="${tagSize(kind)}" data-size-for="${kind}" aria-label="${label}" aria-valuetext="${tagSize(kind)}px">
             <output data-size-out="${kind}">${tagSize(kind)}px</output>
           </label>`).join('')}</div>
         <p class="muted small pe-about-tip">Usa BBCode. Dica: <code>[showcase]</code> e <code>[favorites]</code> colocam suas cartas em destaque e seus Pokémon favoritos dentro do texto.</p>
         <label class="px-check pe-spin"><input type="checkbox" data-spin="about" ${draft.aboutSpin ? 'checked' : ''}> Carrosséis do Sobre mim girando sozinhos</label>
         <button type="button" class="pe-tags-toggle" data-tags-toggle aria-expanded="${tagsOpen}">${arrow(tagsOpen ? 'down' : 'right')} Tags disponíveis</button>
         <div class="pe-tags" ${tagsOpen ? '' : 'hidden'}>
-          <table class="px-table"><tbody>${BBCode.TAGS_HELP.map(([code, desc]) => `<tr><td><code>${esc(code)}</code></td><td>${esc(desc)}</td></tr>`).join('')}</tbody></table>
+          <table class="px-table"><thead><tr><th scope="col">Tag</th><th scope="col">Descrição</th></tr></thead><tbody>${BBCode.TAGS_HELP.map(([code, desc]) => `<tr><td><code>${esc(code)}</code></td><td>${esc(desc)}</td></tr>`).join('')}</tbody></table>
         </div>`;
     }
 
@@ -258,11 +265,11 @@ const ProfileEdit = (() => {
           ${kind === 'showcase'
             ? `<img src="${esc(Api.image(it.image))}" alt="" loading="lazy" draggable="false"><span>${esc(it.name)} <span class="lang-chip">${esc(it.lang || 'pt')}</span></span>`
             : `<img class="pe-chip-mon" src="${ProfileUI.sprite(it.id, it.shiny)}" alt="" loading="lazy" draggable="false"><span>${esc(it.name)}</span>
-               <button type="button" class="pe-shiny ${it.shiny ? 'is-on' : ''}" data-chip-shiny="${i}" aria-pressed="${!!it.shiny}" title="Versão brilhante">✦ brilhante</button>`}
+               <button type="button" class="pe-shiny ${it.shiny ? 'is-on' : ''}" data-chip-shiny="${i}" aria-pressed="${!!it.shiny}" aria-label="Versão brilhante de ${esc(it.name)}" title="Versão brilhante"><span aria-hidden="true">✦</span> brilhante</button>`}
           <span class="pe-chip-tools">
-            <button type="button" class="icon-btn" data-chip-move="${kind}:${i}:-1" aria-label="Mover para trás" ${i === 0 ? 'disabled' : ''}>${arrow('left')}</button>
-            <button type="button" class="icon-btn" data-chip-move="${kind}:${i}:1" aria-label="Mover para frente" ${i === list.length - 1 ? 'disabled' : ''}>${arrow('right')}</button>
-            <button type="button" class="icon-btn pe-chip-x" data-chip-remove="${kind}:${i}" aria-label="Tirar">✕</button>
+            <button type="button" class="icon-btn" data-chip-move="${kind}:${i}:-1" aria-label="Mover ${esc(it.name)} para trás" ${i === 0 ? 'disabled' : ''}>${arrow('left')}</button>
+            <button type="button" class="icon-btn" data-chip-move="${kind}:${i}:1" aria-label="Mover ${esc(it.name)} para frente" ${i === list.length - 1 ? 'disabled' : ''}>${arrow('right')}</button>
+            <button type="button" class="icon-btn pe-chip-x" data-chip-remove="${kind}:${i}" aria-label="Tirar ${esc(it.name)}">✕</button>
           </span>
         </div>`).join('');
     }
@@ -327,9 +334,12 @@ const ProfileEdit = (() => {
     }
 
     // Redesenha só as listas (sem recriar os campos de busca, que mantêm o texto e a lista aberta).
-    function redrawChips() {
-      root.querySelector('[data-chips="showcase"]').innerHTML = chips('showcase');
-      root.querySelector('[data-chips="favorites"]').innerHTML = chips('favorites');
+    function redrawChips(only) {
+      // O foco do teclado (mover, tirar, brilhante) continua no mesmo botão depois de redesenhar.
+      for (const kind of only ? [only] : ['showcase', 'favorites']) {
+        const el = root.querySelector(`[data-chips="${kind}"]`);
+        UI.keepFocus(el, () => { el.innerHTML = chips(kind); });
+      }
       root.querySelector('[data-count="showcase"]').textContent = `${draft.showcase.length}/${MAX_SHOWCASE}`;
       root.querySelector('[data-count="favorites"]').textContent = `${draft.favPokemon.length}/${MAX_FAV}`;
     }
@@ -339,9 +349,11 @@ const ProfileEdit = (() => {
     // ---------- Render ----------
     function render(animate = false) {
       const fromH = root.offsetHeight;
+      const focused = UI.captureFocus(root);
       root.innerHTML = `
-        <nav class="pe-tabs">${TABS.map(([id, label]) => `<button type="button" data-tab="${id}" aria-pressed="${id === tab}">${label}</button>`).join('')}</nav>
+        <nav class="pe-tabs" aria-label="Seções de edição do perfil">${TABS.map(([id, label]) => `<button type="button" data-tab="${id}" aria-pressed="${id === tab}">${label}</button>`).join('')}</nav>
         <div class="pe-body">${{ info: tabInfo, images: tabImages, layout: tabLayout, about: tabAbout, highlights: tabHighlights }[tab]()}</div>`;
+      UI.restoreFocus(root, focused);
       if (tab === 'layout') preview();
       if (tab === 'highlights') bindHighlights();
       if (animate) animateHeight(root, fromH);
@@ -357,16 +369,23 @@ const ProfileEdit = (() => {
     root.addEventListener('input', (e) => {
       const { name } = e.target;
       if (name && name in draft && name !== 'aboutOpacity') draft[name] = e.target.value;
+      if (name === 'website') {
+        e.target.removeAttribute('aria-invalid');
+        const err = root.querySelector('#pe-website-err');
+        if (err) err.textContent = '';
+      }
       if (name === 'about') { clearTimeout(timer); timer = setTimeout(preview, 200); syncSizes(); }
       if (name === 'aboutTitle') draft.aboutHideTitle = !e.target.value.trim(); // título apagado = sem título no perfil
       if (e.target.matches('[data-size-for]')) {
         const kind = e.target.dataset.sizeFor;
         setTagSize(kind, +e.target.value);
+        e.target.setAttribute('aria-valuetext', `${e.target.value}px`);
         root.querySelector(`[data-size-out="${kind}"]`).textContent = `${e.target.value}px`;
         clearTimeout(timer); timer = setTimeout(preview, 120);
       }
       if (name === 'aboutOpacity') {
         draft.aboutOpacity = +e.target.value;
+        e.target.setAttribute('aria-valuetext', `${draft.aboutOpacity}%`);
         root.querySelector('[data-opacity-out]').textContent = `${draft.aboutOpacity}%`;
         root.querySelector('.pe-preview').style.setProperty('--about-a', draft.aboutOpacity / 100);
       }
@@ -402,12 +421,22 @@ const ProfileEdit = (() => {
       if (mv) {
         const [j, d] = mv.dataset.secMove.split(':').map(Number);
         const others = stacked();
+        const moved = others[j];
         [others[j], others[j + d]] = [others[j + d], others[j]];
         rebuild(others, aboutLeft());
-        return render();
+        render();
+        (root.querySelector(`[data-sec-move="${j + d}:${d}"]:not([disabled])`) || root.querySelector(`[data-sec-move="${j + d}:${-d}"]:not([disabled])`))?.focus();
+        UI.announce(`${ProfileUI.SECTIONS[moved.id]} movido para a posição ${j + d + 1} de ${others.length}.`);
+        return;
       }
       const side = e.target.closest('[data-about-side]');
-      if (side) { rebuild(stacked(), side.dataset.aboutSide === 'left'); return render(); }
+      if (side) {
+        const toLeft = side.dataset.aboutSide === 'left';
+        rebuild(stacked(), toLeft);
+        render();
+        root.querySelector(`[data-about-side="${toLeft ? 'right' : 'left'}"]`)?.focus();
+        return;
+      }
 
       // Sobre mim: cor do fundo (seletor do site; a cor padrão vem primeiro nas sugestões).
       const bgBtn = e.target.closest('[data-about-bg]');
@@ -493,7 +522,7 @@ const ProfileEdit = (() => {
       if (sh) {
         const p = draft.favPokemon[+sh.dataset.chipShiny];
         p.shiny = !p.shiny;
-        return redrawChips();
+        return redrawChips('favorites');
       }
 
       // Destaques: mover e tirar.
@@ -502,13 +531,21 @@ const ProfileEdit = (() => {
         const [kind, i, d] = cm.dataset.chipMove.split(':');
         const list = listOf(kind), a = +i, b = a + +d;
         [list[a], list[b]] = [list[b], list[a]];
-        return redrawChips();
+        redrawChips(kind);
+        // O foco acompanha o item movido (no mesmo sentido, ou no oposto se ele chegou ao limite).
+        (root.querySelector(`[data-chip-move="${kind}:${b}:${d}"]:not([disabled])`) || root.querySelector(`[data-chip-move="${kind}:${b}:${-d}"]:not([disabled])`))?.focus();
+        UI.announce(`${list[b].name} movido para a posição ${b + 1} de ${list.length}.`);
+        return;
       }
       const cr = e.target.closest('[data-chip-remove]');
       if (cr) {
         const [kind, i] = cr.dataset.chipRemove.split(':');
-        listOf(kind).splice(+i, 1);
-        return redrawChips();
+        const [gone] = listOf(kind).splice(+i, 1);
+        redrawChips(kind);
+        // Sem mais itens para receber o foco: volta para a busca da mesma lista.
+        if (!document.activeElement || document.activeElement === document.body) root.querySelector(kind === 'showcase' ? '[data-sc-q]' : '[data-fav-q]')?.focus();
+        UI.announce(`${gone?.name || 'Item'} removido. ${listOf(kind).length} ${listOf(kind).length === 1 ? 'restante' : 'restantes'}.`);
+        return;
       }
 
       // Imagens: enviar, remover, escolher do histórico.
@@ -581,21 +618,33 @@ const ProfileEdit = (() => {
     });
     root.addEventListener('dragend', () => { dragFrom = null; root.querySelectorAll('.is-dragging, .is-over').forEach((c) => c.classList.remove('is-dragging', 'is-over')); });
 
+    // Salvar grava e mantém a janela aberta (o perfil atrás já se atualiza). Devolve true se salvou.
+    const saveBtn = m.foot.querySelector('[data-save]');
     saveRef = async () => {
       if (draft.website && !/^https?:\/\//i.test(draft.website)) {
         tab = 'info'; render(true);
-        return UI.toast('O site precisa começar com http:// ou https://', { type: 'warn' });
+        const site = root.querySelector('[name="website"]'), err = root.querySelector('#pe-website-err');
+        if (err) err.textContent = 'O site precisa começar com http:// ou https:// (ex.: https://meusite.com.br).';
+        site?.setAttribute('aria-invalid', 'true');
+        site?.setAttribute('aria-describedby', 'pe-website-err');
+        site?.focus();
+        return false;
       }
+      saveBtn.disabled = true;
       try {
         const { accent: _a, accentTo: _t, ...rest } = draft; // a cor de destaque vem do papel de parede (Configurações)
         await Auth.updateProfile({ ...rest, displayName: draft.displayName.trim(), pronouns: draft.pronouns.trim() });
-        m.close();
-        UI.toast('Perfil atualizado.', { type: 'success' });
+        initial = JSON.stringify(draft);
+        UI.toast('Perfil salvo.', { type: 'success', timeout: 1800 });
+        return true;
       } catch {
         UI.toast('Não foi possível salvar (imagem grande demais?).', { type: 'error' });
+        return false;
+      } finally {
+        saveBtn.disabled = false;
       }
     };
-    m.foot.querySelector('[data-save]').addEventListener('click', () => saveRef());
+    saveBtn.addEventListener('click', () => saveRef());
 
     render();
   }

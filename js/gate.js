@@ -6,8 +6,9 @@ const Gate = (() => {
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   // Com sessão ativa o site abre direto (tela de carregamento do index.html); a pokébola grande e o feixe ficam para o login.
 
-  let gate, spinner, card, form, status, beam, submitBtn, errorEl;
+  let gate, spinner, card, form, status, beam, submitBtn, errorEl, successEl, pwLabel, resetWhoEl;
   let mode = 'login';
+  let recoverTarget = null; // { username, email } confirmado no passo 1 da recuperação
 
   // ---------- Pokébola em pixel art (32×32), no estilo do GIF de referência ----------
   // Cada pixel vira um <rect>; a bola é dividida em metade de cima e de baixo para poder abrir.
@@ -98,7 +99,7 @@ const Gate = (() => {
   document.querySelector('#gate .gate-card')?.insertAdjacentHTML('beforeend', pixelSvg(10, 22, 18, 22, 'notch', 'card-notch'));
 
   // Conteúdo atrás da tela de entrada fica inacessível até o login terminar.
-  const behind = () => document.querySelectorAll('.scene-bar, .float-nav, #app, .sitefoot');
+  const behind = () => document.querySelectorAll('.skip-link, .scene-bar, .float-nav, #app, .sitefoot');
 
   function lockPage() {
     document.body.classList.add('gate-active');
@@ -154,12 +155,13 @@ const Gate = (() => {
   const CARD_MAX = 320, BALL_MIN = 250, BALL_MAX = 420;
   const ERROR_SPACE = 20; // folga para a mensagem de erro
 
+  const fieldMatchesMode = (el, targetMode) => String(el.dataset.modeField || '').split(/\s+/).includes(targetMode);
+
   function fitLayout() {
     if (!card) return;
-    // Mede a altura no modo mais alto (criar conta) para o tamanho não mudar ao trocar de aba.
+    // Mede a altura no modo mais alto (criar conta / recuperar) para o tamanho caber na tela em qualquer etapa.
     const fields = [...card.querySelectorAll('[data-mode-field]')];
     const prev = fields.map((el) => el.hidden);
-    fields.forEach((el) => (el.hidden = el.dataset.modeField !== 'register'));
 
     let size = BALL_MAX;
     for (let pass = 0; pass < 2; pass++) { // a sobreposição depende do tamanho: duas passadas bastam
@@ -167,7 +169,11 @@ const Gate = (() => {
       gate.style.setProperty('--overlap', `${overlap}px`);
       gate.style.setProperty('--btn-drop', `${Math.round(size * BUTTON_DROP)}px`);
       card.style.setProperty('--card-w', `${Math.round(Math.min(CARD_MAX, size * CARD_RATIO))}px`);
-      const tallest = card.offsetHeight + ERROR_SPACE;
+      let tallest = 0;
+      for (const m of ['register', 'recover', 'reset']) {
+        fields.forEach((el) => (el.hidden = !fieldMatchesMode(el, m)));
+        tallest = Math.max(tallest, card.offsetHeight + ERROR_SPACE);
+      }
       const byHeight = innerHeight - tallest + overlap * 2 - 16;
       size = Math.max(BALL_MIN, Math.min(BALL_MAX, byHeight, innerWidth - 16, CARD_MAX / CARD_RATIO));
     }
@@ -230,20 +236,28 @@ const Gate = (() => {
   }
 
   // ---------- Formulário ----------
-  function setMode(next, animate = false) {
+  const SUBMIT_LABELS = { login: 'Entrar', register: 'Cadastrar', recover: 'Continuar', reset: 'Redefinir senha' };
+
+  function setMode(next, animate = false, { keepSuccess = false } = {}) {
     const fromH = card.offsetHeight;
     mode = next;
+    if (mode === 'login' || mode === 'register') recoverTarget = null;
     form.querySelectorAll('[data-mode]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.mode === mode)));
     const shown = [];
     form.querySelectorAll('[data-mode-field]').forEach((el) => {
-      const visible = el.dataset.modeField === mode;
+      const visible = fieldMatchesMode(el, mode);
       if (visible && el.hidden) shown.push(el);
       el.hidden = !visible;
     });
     const pw = form.elements.password;
     pw.autocomplete = mode === 'login' ? 'current-password' : 'new-password';
-    submitBtn.textContent = mode === 'login' ? 'Entrar' : 'Cadastrar';
+    if (pwLabel) pwLabel.textContent = mode === 'reset' ? 'Nova senha' : 'Senha';
+    if (mode === 'reset' && resetWhoEl && recoverTarget) {
+      resetWhoEl.textContent = `Conta @${recoverTarget.username} confirmada.`;
+    }
+    submitBtn.textContent = SUBMIT_LABELS[mode] || 'Entrar';
     clearError();
+    if (!keepSuccess && successEl) successEl.textContent = '';
     updateGap(); // altura do card mudou: as metades acompanham
     if (animate) resizeCard(fromH, shown);
   }
@@ -297,7 +311,7 @@ const Gate = (() => {
   function setBusy(busy) {
     submitBtn.disabled = busy;
     if (busy) submitBtn.innerHTML = '<span class="spinner spinner-sm" aria-hidden="true"></span> Verificando';
-    else setMode(mode);
+    else submitBtn.textContent = SUBMIT_LABELS[mode] || 'Entrar';
   }
 
   // Aquece os dados usados logo após entrar (cache em memória/localStorage).
@@ -305,21 +319,71 @@ const Gate = (() => {
   const capped = (p, ms) => Promise.race([p, new Promise((r) => setTimeout(r, ms))]);
 
   function bindForm(onSuccess) {
+    const focusFirst = () => form.querySelector('[data-mode-field]:not([hidden]) input')?.focus();
     form.addEventListener('click', (e) => {
       const tab = e.target.closest('[data-mode]');
       const pxBtn = e.target.closest('.px-btn');
       if (pxBtn) press(pxBtn);
-      if (tab && tab.dataset.mode !== mode) setMode(tab.dataset.mode, true);
+      if (tab && tab.dataset.mode !== mode) {
+        setMode(tab.dataset.mode, true);
+        focusFirst();
+        return;
+      }
+      const act = e.target.closest('[data-action]')?.dataset.action;
+      if (act === 'recover') {
+        const typed = form.elements.identifier.value.trim();
+        if (typed.includes('@')) {
+          form.elements.recEmail.value = typed;
+          form.elements.recUsername.value = '';
+        } else if (typed) {
+          form.elements.recUsername.value = typed;
+          form.elements.recEmail.value = '';
+        }
+        setMode('recover', true);
+        (typed && !typed.includes('@') ? form.elements.recEmail : form.elements.recUsername).focus();
+        return;
+      }
+      if (act === 'back-login') {
+        setMode('login', true);
+        focusFirst();
+        return;
+      }
       const toggle = e.target.closest('.pw-toggle');
       if (toggle) {
+        const input = toggle.closest('.pw-wrap')?.querySelector('input');
+        if (!input) return;
         const show = toggle.getAttribute('aria-pressed') !== 'true';
+        const isConfirm = input.name === 'passwordConfirm';
         toggle.setAttribute('aria-pressed', String(show));
-        toggle.setAttribute('aria-label', show ? 'Ocultar senha' : 'Mostrar senha');
-        form.elements.password.type = show ? 'text' : 'password';
+        toggle.setAttribute('aria-label', isConfirm ? (show ? 'Ocultar confirmação de senha' : 'Mostrar confirmação de senha') : (show ? 'Ocultar senha' : 'Mostrar senha'));
+        input.type = show ? 'text' : 'password';
+      }
+    });
+    form.addEventListener('keydown', (e) => {
+      const tab = e.target.closest('[data-mode]');
+      if (tab && ['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) {
+        const tabs = [...form.querySelectorAll('[data-mode]')];
+        const idx = tabs.indexOf(tab);
+        if (idx !== -1 && tabs.length) {
+          e.preventDefault();
+          const nextIdx = e.key === 'Home' ? 0
+            : e.key === 'End' ? tabs.length - 1
+            : (idx + (e.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length;
+          const target = tabs[nextIdx];
+          if (target.dataset.mode !== mode) setMode(target.dataset.mode, true);
+          target.focus();
+        }
+        return;
+      }
+      if (e.key === 'Escape' && (mode === 'recover' || mode === 'reset')) {
+        e.preventDefault();
+        setMode('login', true);
+        focusFirst();
       }
     });
     form.addEventListener('input', (e) => {
       if (e.target.matches('[aria-invalid]')) clearError();
+      if (successEl?.textContent) { successEl.textContent = ''; updateGap(); }
     });
     window.addEventListener('resize', () => {
       if (!gate.isConnected) return;
@@ -331,11 +395,39 @@ const Gate = (() => {
       e.preventDefault();
       if (submitBtn.disabled) return;
       clearError();
+      if (successEl) successEl.textContent = '';
       setBusy(true);
       const f = form.elements;
       try {
-        if (mode === 'login') await Auth.login(f.identifier.value, f.password.value);
-        else await Auth.register({ username: f.username.value, email: f.email.value, password: f.password.value });
+        if (mode === 'login') {
+          await Auth.login(f.identifier.value, f.password.value);
+        } else if (mode === 'register') {
+          await Auth.register({ username: f.username.value, email: f.email.value, password: f.password.value });
+        } else if (mode === 'recover') {
+          const acc = await Auth.verifyRecovery(f.recUsername.value, f.recEmail.value);
+          recoverTarget = { username: acc.username, email: acc.email };
+          f.password.value = '';
+          f.passwordConfirm.value = '';
+          setBusy(false);
+          setMode('reset', true);
+          f.password.focus();
+          return;
+        } else if (mode === 'reset') {
+          const acc = await Auth.resetPassword({
+            username: recoverTarget?.username || f.recUsername.value,
+            email: recoverTarget?.email || f.recEmail.value,
+            password: f.password.value,
+            confirm: f.passwordConfirm.value,
+          });
+          f.identifier.value = acc.username;
+          f.password.value = '';
+          f.passwordConfirm.value = '';
+          setBusy(false);
+          if (successEl) successEl.innerHTML = `${Icons.check}<span>Senha redefinida! Entre com a nova senha.</span>`;
+          setMode('login', true, { keepSuccess: true });
+          f.password.focus();
+          return;
+        }
       } catch (err) {
         setBusy(false);
         if (mode === 'login' && !(await Auth.hasAccounts().catch(() => true))) {
@@ -362,6 +454,9 @@ const Gate = (() => {
     beam = gate.querySelector('.gate-beam');
     submitBtn = form.querySelector('.gate-submit');
     errorEl = form.querySelector('.gate-error');
+    successEl = form.querySelector('.gate-success');
+    pwLabel = form.querySelector('#gate-pw-label');
+    resetWhoEl = form.querySelector('#gate-reset-who');
     form.querySelectorAll('.pw-toggle').forEach((b) => (b.innerHTML = `<span class="icon-on">${Icons.eye}</span><span class="icon-off">${Icons.eyeOff}</span>`));
 
     // Nunca envia o formulário do jeito padrão (recarregaria a página), nem antes de bindForm.

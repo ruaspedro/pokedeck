@@ -72,6 +72,10 @@ const Scene = (() => {
   }
 
   function tick(now) {
+    if (!pets.length || document.hidden) {
+      raf = 0;
+      return;
+    }
     const dt = Math.min(0.1, (now - last) / 1000);
     last = now;
     pets.forEach((pet) => {
@@ -95,8 +99,14 @@ const Scene = (() => {
     raf = requestAnimationFrame(tick);
   }
 
-  function start() {
+  function stop() {
     cancelAnimationFrame(raf);
+    raf = 0;
+  }
+
+  function start() {
+    stop();
+    if (!pets.length || document.hidden) return;
     last = performance.now();
     raf = requestAnimationFrame(tick);
   }
@@ -107,6 +117,7 @@ const Scene = (() => {
     lastKey = key;
     pets.forEach((p) => p.node.remove());
     pets = list.filter((p) => byId.has(p.id)).slice(0, 6).map(makePet);
+    start();
   }
 
   // ---------- Card ----------
@@ -160,7 +171,7 @@ const Scene = (() => {
     }).observe(bar);
 
     document.addEventListener('visibilitychange', () => {
-      if (document.hidden) cancelAnimationFrame(raf);
+      if (document.hidden) stop();
       else start();
     });
     start();

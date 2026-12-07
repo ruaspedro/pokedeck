@@ -8,7 +8,7 @@ const SettingsModal = (() => {
   // Busca por nome, número da Pokédex ou tipo (ex.: "fogo", "dragao").
   function searchPets(q) {
     const n = norm(q);
-    return Settings.PETS.filter((p) => norm(p.name).includes(n) || String(p.dex) === n || p.t.some((t) => norm(t).startsWith(n))).slice(0, 80);
+    return Settings.PETS.filter((p) => norm(p.name).includes(n) || String(p.dex) === n || p.t.some((t) => norm(t).startsWith(n))).slice(0, 30);
   }
 
   function wallpaperOptions() {
@@ -20,10 +20,13 @@ const SettingsModal = (() => {
         <span class="pick-label">${esc(label)}</span>
       </button>`;
     return [
-      `<button type="button" class="pick ${current === 'color' ? 'is-on' : ''}" data-wallpaper="color" aria-pressed="${current === 'color'}">
-        <span class="pick-thumb scene-thumb" data-scene="color" style="--c:${esc(Settings.get('siteColor') || Settings.DEFAULT_SITE_COLOR)};${Settings.get('siteGradient') ? `background:${ColorPicker.gradientCss(Settings.get('siteColor') || Settings.DEFAULT_SITE_COLOR, Settings.get('siteGradient').to, Settings.get('siteGradient').dir)}` : ''}"><span class="pick-none pick-color-tag" data-pick-color role="button" tabindex="0" title="Escolher outra cor">Escolher cor</span></span>
-        <span class="pick-label">Cor</span>
-      </button>`,
+      `<div class="pick-color-wrap">
+        <button type="button" class="pick ${current === 'color' ? 'is-on' : ''}" data-wallpaper="color" aria-pressed="${current === 'color'}">
+          <span class="pick-thumb scene-thumb" data-scene="color" style="--c:${esc(Settings.get('siteColor') || Settings.DEFAULT_SITE_COLOR)};${Settings.get('siteGradient') ? `background:${ColorPicker.gradientCss(Settings.get('siteColor') || Settings.DEFAULT_SITE_COLOR, Settings.get('siteGradient').to, Settings.get('siteGradient').dir)}` : ''}"></span>
+          <span class="pick-label">Cor</span>
+        </button>
+        <button type="button" class="pick-none pick-color-tag" data-pick-color title="Escolher outra cor" aria-label="Escolher cor do papel de parede">Escolher cor</button>
+      </div>`,
       ...Object.entries(Settings.WALLPAPERS).map(([id, w]) => opt(id, w.label, w.url)),
       custom ? opt('custom', 'Minha imagem', custom) : '',
     ].join('');
@@ -51,9 +54,10 @@ const SettingsModal = (() => {
   function petButton({ id, shiny }, action) {
     const p = byId.get(id);
     if (!p) return '';
+    const label = `${action === 'remove' ? 'Remover' : 'Adicionar'} ${p.name}${shiny ? ' brilhante' : ''} ${action === 'remove' ? 'do' : 'ao'} topo`;
     return `
-      <button type="button" class="pet-pick ${action === 'remove' ? 'is-on' : ''}" data-pet-${action}="${id}" data-shiny="${shiny ? 1 : ''}" title="${esc(p.name)}${shiny ? ' (brilhante)' : ''}">
-        <img src="${petSrc(id, shiny)}" alt="" loading="lazy"><span>${esc(p.name)}${shiny ? ' ✦' : ''}</span>
+      <button type="button" class="pet-pick ${action === 'remove' ? 'is-on' : ''}" data-pet-${action}="${id}" data-shiny="${shiny ? 1 : ''}" title="${esc(p.name)}${shiny ? ' (brilhante)' : ''}" aria-label="${esc(label)}">
+        <img src="${petSrc(id, shiny)}" alt="" loading="lazy"><span>${esc(p.name)}${shiny ? ' <span aria-hidden="true">✦</span>' : ''}</span>
       </button>`;
   }
 
@@ -71,19 +75,25 @@ const SettingsModal = (() => {
   function colorRows() {
     return [['btn', 'Botões', 'dos'], ['card', 'Painéis', 'dos'], ['modal', 'Janelas', 'das']].map(([k, label, de]) => {
       const [c1, c2] = Look.current(k);
+      const val = opOf(k);
+      const pct = Math.round(val * 100);
       return `
         <div class="sr-row">
           <button type="button" class="sr-swatch" data-color-pick="${k}" style="background:${ColorPicker.gradientCss(c1, c2)}" title="Escolher a cor ${de} ${label.toLowerCase()}" aria-label="Escolher a cor ${de} ${label.toLowerCase()}"></button>
           <span class="sr-label">${label}${Settings.get(COLOR_KEY[k]) ? '' : ' <span class="muted small">(padrão)</span>'}</span>
           <label class="field field-inline settings-dim sr-slider"><span>Opacidade</span>
-            <input type="range" min="0.2" max="1" step="0.05" value="${opOf(k)}" data-op="${k}" aria-label="Opacidade ${de} ${label.toLowerCase()}">
-            <output data-op-out="${k}">${Math.round(opOf(k) * 100)}%</output>
+            <input type="range" min="0.2" max="1" step="0.05" value="${val}" data-op="${k}" aria-label="Opacidade ${de} ${label.toLowerCase()}" aria-valuetext="${pct}%">
+            <output data-op-out="${k}">${pct}%</output>
           </label>
         </div>`;
     }).join('');
   }
 
   function body() {
+    const sceneOp = Settings.get('sceneOpacity');
+    const scenePct = Math.round(sceneOp * 100);
+    const dimVal = Settings.get('wallpaperDim');
+    const dimPct = Math.round(dimVal * 100);
     return `
       <div class="settings">
         <section>
@@ -92,8 +102,8 @@ const SettingsModal = (() => {
           <div class="settings-row">
             <button type="button" class="btn btn-ghost btn-sm" data-upload-scene>Enviar cenário</button>
             <label class="field field-inline settings-dim"><span>Opacidade</span>
-              <input type="range" min="0.2" max="1" step="0.05" value="${Settings.get('sceneOpacity')}" data-scene-opacity aria-label="Opacidade do cenário do topo">
-              <output data-scene-opacity-out>${Math.round(Settings.get('sceneOpacity') * 100)}%</output>
+              <input type="range" min="0.2" max="1" step="0.05" value="${sceneOp}" data-scene-opacity aria-label="Opacidade do cenário do topo" aria-valuetext="${scenePct}%">
+              <output data-scene-opacity-out>${scenePct}%</output>
             </label>
           </div>
           <p class="muted small">Imagem larga e baixa funciona melhor (ex.: 1500×200); GIF até 3 MB continua animado.</p>
@@ -104,7 +114,8 @@ const SettingsModal = (() => {
           <div class="settings-row">
             <button type="button" class="btn btn-ghost btn-sm" data-upload>Enviar imagem</button>
             <label class="field field-inline settings-dim"><span>Escurecer</span>
-              <input type="range" min="0" max="0.85" step="0.05" value="${Settings.get('wallpaperDim')}" data-dim aria-label="Escurecer papel de parede">
+              <input type="range" min="0" max="0.85" step="0.05" value="${dimVal}" data-dim aria-label="Escurecer papel de parede" aria-valuetext="${dimPct}%">
+              <output data-dim-out>${dimPct}%</output>
             </label>
           </div>
         </section>
@@ -113,7 +124,7 @@ const SettingsModal = (() => {
           <div class="sr-list" data-colors>${colorRows()}</div>
         </section>
         <section>
-          <h3 class="px-title">Pokémon no topo <span class="muted small" data-pet-count></span></h3>
+          <h3 class="px-title">Pokémon no topo <span class="muted small" data-pet-count aria-live="polite"></span></h3>
           <input type="search" class="px-input pet-search" data-pet-q placeholder="Buscar por nome, número ou tipo (${Settings.PETS.length} disponíveis)" aria-label="Buscar Pokémon">
           <div class="pet-row" data-pets-chosen></div>
           <h4 class="pet-sub">Histórico</h4>
@@ -131,7 +142,7 @@ const SettingsModal = (() => {
     const $ = (sel) => m.body.querySelector(sel);
     // "Padrão" no topo: volta toda a aparência ao padrão inicial.
     m.el.querySelector('.modal-head h2').insertAdjacentHTML('afterend', '<button type="button" class="btn btn-ghost btn-sm st-reset" data-look-reset title="Volta cenário, papel de parede, cores e opacidades para o padrão inicial">Padrão</button>');
-    const redrawColors = () => { $('[data-colors]').innerHTML = colorRows(); };
+    const redrawColors = () => { UI.keepFocus($('[data-colors]'), () => { $('[data-colors]').innerHTML = colorRows(); }); };
     // As cores "do fundo" mudam junto com o papel de parede (sem refazer o controle que está sendo arrastado).
     const onLook = () => {
       if (!m.el.isConnected) return document.removeEventListener('look-change', onLook);
@@ -148,18 +159,27 @@ const SettingsModal = (() => {
       Settings.resetLook();
       $('[data-group="scene"]').innerHTML = sceneOptions();
       $('[data-group="wallpaper"]').innerHTML = wallpaperOptions();
-      $('[data-scene-opacity]').value = Settings.get('sceneOpacity');
-      $('[data-scene-opacity-out]').textContent = `${Math.round(Settings.get('sceneOpacity') * 100)}%`;
-      $('[data-dim]').value = Settings.get('wallpaperDim');
+      const sceneOp = Settings.get('sceneOpacity');
+      const scenePct = `${Math.round(sceneOp * 100)}%`;
+      $('[data-scene-opacity]').value = sceneOp;
+      $('[data-scene-opacity]').setAttribute('aria-valuetext', scenePct);
+      $('[data-scene-opacity-out]').textContent = scenePct;
+      const dimVal = Settings.get('wallpaperDim');
+      const dimPct = `${Math.round(dimVal * 100)}%`;
+      $('[data-dim]').value = dimVal;
+      $('[data-dim]').setAttribute('aria-valuetext', dimPct);
+      $('[data-dim-out]').textContent = dimPct;
       redrawColors();
       UI.toast('Aparência de volta ao padrão.', { type: 'success', timeout: 2200 });
     });
     const drawPets = () => {
       const chosen = Settings.get('pets');
       const hist = Settings.get('petHistory');
+      const sig = UI.captureFocus(m.body);
       $('[data-pet-count]').textContent = `(${chosen.length}/${MAX_PETS})`;
       $('[data-pets-chosen]').innerHTML = chosen.length ? chosen.map((p) => petButton(p, 'remove')).join('') : '<p class="muted small">Nenhum escolhido.</p>';
       $('[data-pet-history]').innerHTML = hist.length ? hist.map((p) => petButton(p, 'add')).join('') : '<p class="muted small">Os Pokémon que você puser no topo aparecem aqui.</p>';
+      if (sig && !UI.restoreFocus(m.body, sig)) $('[data-pet-q]')?.focus({ preventScroll: true });
     };
     drawPets();
 
@@ -189,23 +209,28 @@ const SettingsModal = (() => {
     });
 
     m.body.addEventListener('click', async (e) => {
+      const pickColor = e.target.closest('[data-pick-color]');
+      if (pickColor) {
+        // Botão "Escolher cor": abre o seletor de cor do site.
+        const res = await ColorPicker.open(Settings.get('siteColor') || Settings.DEFAULT_SITE_COLOR, {
+          extra: [Settings.DEFAULT_SITE_COLOR, Settings.DEFAULT_SITE_TO], gradient: Settings.get('siteGradient'), canReset: true,
+        });
+        if (!res) return;
+        if (res.reset) Settings.set({ wallpaper: 'color', siteColor: Settings.DEFAULT_SITE_COLOR, siteGradient: { to: Settings.DEFAULT_SITE_TO, dir: 'down' } });
+        else Settings.set({ wallpaper: 'color', siteColor: res.color, siteGradient: res.gradient });
+        $('[data-group="wallpaper"]').innerHTML = wallpaperOptions();
+        $('[data-pick-color]')?.focus();
+        return;
+      }
       const wp = e.target.closest('[data-wallpaper]');
       if (wp) {
-        if (wp.dataset.wallpaper === 'color' && !e.target.closest('[data-pick-color]')) {
+        if (wp.dataset.wallpaper === 'color') {
           // Clique na área pintada: usa a cor (ou degradê) já escolhida, sem abrir o seletor.
           Settings.set({ wallpaper: 'color' });
-        } else if (wp.dataset.wallpaper === 'color') {
-          // Quadradinho "Escolher cor": abre o seletor de cor do site.
-          const res = await ColorPicker.open(Settings.get('siteColor') || Settings.DEFAULT_SITE_COLOR, {
-            extra: [Settings.DEFAULT_SITE_COLOR, Settings.DEFAULT_SITE_TO], gradient: Settings.get('siteGradient'), canReset: true,
-          });
-          if (!res) return;
-          if (res.reset) Settings.set({ wallpaper: 'color', siteColor: Settings.DEFAULT_SITE_COLOR, siteGradient: { to: Settings.DEFAULT_SITE_TO, dir: 'down' } });
-          else Settings.set({ wallpaper: 'color', siteColor: res.color, siteGradient: res.gradient });
         } else {
           Settings.set({ wallpaper: wp.dataset.wallpaper || null });
         }
-        $('[data-group="wallpaper"]').innerHTML = wallpaperOptions();
+        UI.keepFocus($('[data-group="wallpaper"]'), () => { $('[data-group="wallpaper"]').innerHTML = wallpaperOptions(); });
       }
       const cp = e.target.closest('[data-color-pick]');
       if (cp) {
@@ -220,13 +245,14 @@ const SettingsModal = (() => {
       if (sc) {
         // "Cor": abre o seletor de cor do site; a cor vale para o card do topo e para o fundo.
         if (sc.dataset.scenePick === 'color') {
-          const c = await ColorPicker.open(Settings.get('siteColor') || Settings.DEFAULT_SITE_COLOR, { extra: [Settings.DEFAULT_SITE_COLOR] });
-          if (!c) return;
-          Settings.set({ scene: 'color', siteColor: c.toLowerCase() === Settings.DEFAULT_SITE_COLOR ? null : c });
+          const res = await ColorPicker.open(Settings.get('siteColor') || Settings.DEFAULT_SITE_COLOR, { extra: [Settings.DEFAULT_SITE_COLOR], canReset: true });
+          if (!res) return;
+          const hex = res.reset ? null : (res.color?.toLowerCase() === Settings.DEFAULT_SITE_COLOR ? null : res.color);
+          Settings.set({ scene: 'color', siteColor: hex });
         } else {
           Settings.set({ scene: sc.dataset.scenePick });
         }
-        $('[data-group="scene"]').innerHTML = sceneOptions();
+        UI.keepFocus($('[data-group="scene"]'), () => { $('[data-group="scene"]').innerHTML = sceneOptions(); });
       }
       const rem = e.target.closest('[data-pet-remove]');
       if (rem) {
@@ -266,15 +292,24 @@ const SettingsModal = (() => {
       }
     });
     m.body.addEventListener('input', (e) => {
-      if (e.target.matches('[data-dim]')) Settings.set({ wallpaperDim: +e.target.value });
+      if (e.target.matches('[data-dim]')) {
+        Settings.set({ wallpaperDim: +e.target.value });
+        const pct = `${Math.round(+e.target.value * 100)}%`;
+        e.target.setAttribute('aria-valuetext', pct);
+        $('[data-dim-out]').textContent = pct;
+      }
       if (e.target.matches('[data-scene-opacity]')) {
         Settings.set({ sceneOpacity: +e.target.value });
-        $('[data-scene-opacity-out]').textContent = `${Math.round(+e.target.value * 100)}%`;
+        const pct = `${Math.round(+e.target.value * 100)}%`;
+        e.target.setAttribute('aria-valuetext', pct);
+        $('[data-scene-opacity-out]').textContent = pct;
       }
       if (e.target.matches('[data-op]')) {
         const k = e.target.dataset.op;
         Settings.set({ [OP_KEY[k]]: +e.target.value });
-        $(`[data-op-out="${k}"]`).textContent = `${Math.round(+e.target.value * 100)}%`;
+        const pct = `${Math.round(+e.target.value * 100)}%`;
+        e.target.setAttribute('aria-valuetext', pct);
+        $(`[data-op-out="${k}"]`).textContent = pct;
       }
     });
   }

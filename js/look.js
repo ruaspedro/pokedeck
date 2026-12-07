@@ -22,14 +22,38 @@ const Look = (() => {
       card: pick('cardColor', defCard),
       modal: pick('modalColor', defCard),
     };
-    const ca = S.cardOpacity(), ma = S.get('modalOpacity') ?? 0.6, ba = S.get('btnOpacity') ?? 0.6;
-    const st = document.body.style;
+    const rawCa = S.cardOpacity(), rawMa = S.get('modalOpacity') ?? 0.6, ba = S.get('btnOpacity') ?? 0.6;
+    // Garante piso mínimo de opacidade para manter leitura segura (WCAG 2.1 AA) mesmo em opacidades baixas.
+    const ca = Math.max(0.55, rawCa);
+    const ma = Math.max(0.72, rawMa);
+    const body = document.body;
+    const st = body.style;
     const [c1, c2] = current.card, [m1, m2] = current.modal;
+
+    // Calcula cor efetiva de cards e modais sobre o fundo para definir tokens de texto legíveis.
+    const bgBase = /^#[0-9a-f]{6}$/i.test(base || '') ? base : '#14141c';
+    const bgMid = /^#[0-9a-f]{6}$/i.test(baseTo || '') ? mixW(bgBase, baseTo, 0.5) : bgBase;
+    const cMid = mixW(c1, c2, 0.5);
+    const mMid = mixW(m1, m2, 0.5);
+    const cEff = mixW(cMid, bgMid, ca);
+    const mEff = mixW(mMid, '#101018', ma);
+    const cardInk = UI.inkFor(cEff);
+    const modalInk = UI.inkFor(mEff);
+    const cardLight = cardInk === '#000000';
+    const modalLight = modalInk === '#000000';
+
+    body.classList.toggle('card-light', cardLight);
+    body.classList.toggle('modal-light', modalLight);
+
     st.setProperty('--surface', alpha(c1, ca));
-    st.setProperty('--surface-2', alpha(mixW(c1, '#ffffff', 0.94), Math.min(1, ca * 0.95 + 0.05)));
+    st.setProperty('--surface-2', alpha(mixW(c1, cardLight ? '#000000' : '#ffffff', 0.92), Math.min(1, ca * 0.95 + 0.05)));
     st.setProperty('--surface-bg', `linear-gradient(to bottom, ${alpha(c1, ca)}, ${alpha(c2, ca)})`);
+    st.setProperty('--surface-ink', cardLight ? '#000000' : '#ecebf2');
+    st.setProperty('--surface-muted', cardLight ? '#2b2b36' : '#bdbbcf');
     st.setProperty('--modal-bg', `linear-gradient(to bottom, ${alpha(m1, ma)}, ${alpha(m2, ma)})`);
-    st.setProperty('--modal-head', alpha(mixW(m1, '#ffffff', 0.92), Math.min(1, ma + 0.08)));
+    st.setProperty('--modal-head', alpha(mixW(m1, modalLight ? '#000000' : '#ffffff', 0.92), Math.min(1, ma + 0.08)));
+    st.setProperty('--modal-ink', modalLight ? '#000000' : '#ecebf2');
+    st.setProperty('--modal-muted', modalLight ? '#2b2b36' : '#bdbbcf');
     document.documentElement.style.setProperty('--btn-a', String(ba));
     document.dispatchEvent(new Event('look-change'));
   }

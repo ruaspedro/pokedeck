@@ -1,5 +1,5 @@
 /* ==========================================================
-   Pokedeckt – tema pixel art (vale para o site todo)
+   PokeDeck – tema pixel art (vale para o site todo)
    Tema escuro fixo; com papel de parede (Settings) os painéis ficam translúcidos.
    ========================================================== */
 
@@ -8,7 +8,7 @@
   --surface: rgb(29 29 40 / var(--panel-a, .6));
   --surface-2: rgb(39 39 54 / var(--panel-a, .6));
   --ink: #ecebf2;
-  --muted: #a7a5b8;
+  --muted: #bdbbcf;
   --line: #0c0c12;
   --line-strong: #0c0c12;
   --brand: #b81d10;
@@ -92,6 +92,8 @@ h2 { font-size: 1.05rem; }
 }
 .deck-card:hover, .tile:hover { transform: translate(-2px, -2px); box-shadow: 6px 6px 0 rgb(0 0 0 / 50%); }
 .empty-hero { border-style: dashed !important; }
+/* Estados vazios/erro de tela inteira têm o título como <h1> (a página não tem outro), com o visual de um h2. */
+.empty-hero > h1 { font-size: 1.05rem; font-weight: 800; text-shadow: none; }
 .modal-overlay { background: rgb(6 6 12 / 72%); }
 .modal-head { border-bottom: var(--px-line); background: var(--surface-2); }
 .modal-foot { border-top: var(--px-line); }
@@ -120,8 +122,9 @@ h2 { font-size: 1.05rem; }
 .modal :is(.modal-head) { background: #272736; }
 .sitefoot { font-size: .72rem; }
 
-/* Controles deslizantes sem a caixa azul de foco. */
-input[type="range"]:focus, input[type="range"]:focus-visible { outline: none !important; box-shadow: none !important; }
+/* Foco visível por teclado nos controles deslizantes (WCAG 2.4.7). */
+input[type="range"]:focus:not(:focus-visible) { outline: none; box-shadow: none; }
+input[type="range"]:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 
 /* ---------- Janelas: animação ao abrir e fechar; "x" vermelho ---------- */
 .modal-overlay { transition: opacity .2s ease; }
@@ -132,7 +135,8 @@ input[type="range"]:focus, input[type="range"]:focus-visible { outline: none !im
 .modal-overlay.show .modal { transform: none; opacity: 1; }
 .modal-overlay:not(.show) .modal { transition: transform .2s ease-in, opacity .2s ease-in; transform: translateY(12px) scale(.94); }
 .modal-head [data-close].icon-btn { color: #ff5a4a; border: 2px solid transparent; }
-.modal-head [data-close].icon-btn:hover, .modal-head [data-close].icon-btn:focus-visible { background: #c8322a; color: #fff; border-color: #0c0c12; outline: none; }
+.modal-head [data-close].icon-btn:hover { background: #c8322a; color: #fff; border-color: #0c0c12; }
+.modal-head [data-close].icon-btn:focus-visible { background: #c8322a; color: #fff; border-color: #0c0c12; outline: 2px solid var(--focus); outline-offset: 2px; }
 .modal-head [data-close].icon-btn:active { background: #8f150e; transform: translateY(1px); }
 
 /* ---------- Avisos: canto superior direito, com barrinha de tempo ---------- */

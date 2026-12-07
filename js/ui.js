@@ -3,26 +3,44 @@ const UI = (() => {
   const esc = (s) =>
     String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
+  // Cores características de cada tipo (TCG e jogos). Tons vizinhos bem separados: Planta × Inseto (verde claro × escuro),
+  // Psíquico × Fada × Venenoso × Fantasma (lilás claro → orquídea → roxo → roxo escuro).
   const TYPE_COLORS = {
-    Planta: '#4f9a3a', Fogo: '#e0592a', 'Água': '#2f8fd8', 'Elétrico': '#e8b416',
-    'Psíquico': '#9152c4', Lutador: '#b0582f', Sombrio: '#3a4150', Metal: '#7f909c',
-    Fada: '#df7fbb', 'Dragão': '#a88a1e', Incolor: '#a9a396',
+    Planta: '#5cb544', Inseto: '#557a14', Fogo: '#e0592a', 'Água': '#2f8fd8', 'Elétrico': '#e8b416', Gelo: '#6fcfd8',
+    'Psíquico': '#b58be8', Fada: '#c45fc9', Venenoso: '#8a3ab0', Fantasma: '#4b2f78',
+    Lutador: '#b0402f', Terrestre: '#c9a04a', Voador: '#7f9ae6', Pedra: '#9c8434', Normal: '#a8a383',
+    Sombrio: '#3a3540', Metal: '#7f909c', 'Dragão': '#a88a1e', Incolor: '#a9a396',
   };
   const typeColor = (t) => TYPE_COLORS[t] || '#8a8a8a';
 
-  // Texto legível sobre uma cor: branco ou quase preto, o que tiver mais contraste (WCAG).
+  // Texto legível sobre uma cor: branco ou preto puro, garantindo >= 4,5:1 (WCAG 2.1 AA).
   function inkFor(hex) {
     const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || '').trim());
     if (!m) return '#ffffff';
     const n = parseInt(m[1], 16);
     const lin = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
     const L = 0.2126 * lin((n >> 16) & 255) + 0.7152 * lin((n >> 8) & 255) + 0.0722 * lin(n & 255);
-    const dark = 0.0089; // luminância de #0c0c12
-    return (1.05) / (L + 0.05) >= (L + 0.05) / (dark + 0.05) ? '#ffffff' : '#0c0c12';
+    const dark = 0; // luminância de #000000
+    return (1.05) / (L + 0.05) >= (L + 0.05) / (dark + 0.05) ? '#ffffff' : '#000000';
   }
 
-  const typeChip = (t) => `<span class="type-chip" style="--tc:${typeColor(t)}">${esc(t)}</span>`;
-  const energyDot = (t) => `<span class="energy-dot" style="--tc:${typeColor(t)}" title="${esc(t)}" role="img" aria-label="${esc(t)}"></span>`;
+  // Siglas das energias (sempre 2 letras, sem repetir) e nome mostrado na dica (Incolor aparece como "Normal").
+  const ENERGY_NAME = { Incolor: 'Normal' };
+  const TYPE_ABBR = {
+    Planta: 'Pl', Fogo: 'Fo', 'Água': 'Ág', 'Elétrico': 'El',
+    'Psíquico': 'Ps', Lutador: 'Lu', Sombrio: 'Sb', Metal: 'Me',
+    Fada: 'Fa', 'Dragão': 'Dr', Incolor: 'No',
+    Normal: 'No', Gelo: 'Ge', Venenoso: 'Ve', Terrestre: 'Te',
+    Voador: 'Vo', Inseto: 'In', Pedra: 'Pe', Fantasma: 'Ft',
+  };
+  const typeChip = (t) => `<span class="type-chip" style="--tc:${typeColor(t)};--ti:${inkFor(typeColor(t))}">${esc(t)}</span>`;
+  const energyDot = (t) => {
+    const bg = typeColor(t);
+    const fg = inkFor(bg);
+    const name = ENERGY_NAME[t] || t || '?';
+    const abbr = TYPE_ABBR[t] || String(name).slice(0, 2);
+    return `<span class="energy-dot" style="--tc:${bg};--ti:${fg}" data-tip="${esc(name)}" role="img" aria-label="Energia ${esc(name)}"><span aria-hidden="true">${esc(abbr)}</span></span>`;
+  };
 
   const dateFmt = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
   const formatDate = (ms) => dateFmt.format(new Date(ms));
@@ -30,9 +48,12 @@ const UI = (() => {
   // ---------- Toasts (feedback rápido, não bloqueante) ----------
   const TOAST_ICONS = { info: Icons.info, success: Icons.check, warn: Icons.alert, error: Icons.alert };
 
-  // Confirmações (success) somem em 1,5 s; avisos com ação (ex.: Desfazer) ficam mais. A barrinha mostra o tempo.
+  // Tempo na tela (WCAG 2.2.1): nenhum aviso some em menos de 4 s; avisos com ação (ex.: Desfazer) e erros ficam mais.
+  // A barrinha mostra o tempo; mouse ou foco do teclado em cima pausam a contagem.
+  const TOAST_MIN = 4000;
+  const TOAST_TIME = { success: 4000, info: 5000, warn: 8000, error: 8000 };
   function toast(message, { type = 'info', action, timeout } = {}) {
-    timeout ??= action ? 6000 : type === 'success' ? 1500 : type === 'info' ? 2500 : 4000;
+    timeout = Math.max(TOAST_MIN, timeout ?? (action ? 10000 : TOAST_TIME[type] ?? 5000));
     const root = document.getElementById('toast-root');
     const el = document.createElement('div');
     el.className = `toast toast-${type}`;
@@ -71,24 +92,100 @@ const UI = (() => {
     // Mantém no máximo 4 avisos visíveis.
     while (root.children.length > 4) root.firstElementChild.remove();
     requestAnimationFrame(() => el.classList.add('show'));
-    // Mouse em cima pausa o tempo (e a barrinha); ao sair, continua de onde parou.
-    let remaining = timeout, started = performance.now();
+    // Mouse ou foco do teclado em cima pausam o tempo (e a barrinha); ao sair os dois, continua de onde parou.
+    let remaining = timeout, started = performance.now(), paused = false;
     timer = setTimeout(close, remaining);
-    el.addEventListener('mouseenter', () => {
+    const pause = () => {
+      if (paused) return;
+      paused = true;
       clearTimeout(timer);
       remaining -= performance.now() - started;
       bar.style.animationPlayState = 'paused';
-    });
-    el.addEventListener('mouseleave', () => {
+    };
+    const resume = () => {
+      if (!paused || el.matches(':hover, :focus-within')) return;
+      paused = false;
       started = performance.now();
       bar.style.animationPlayState = 'running';
-      timer = setTimeout(close, Math.max(400, remaining));
-    });
+      timer = setTimeout(close, Math.max(1500, remaining));
+    };
+    el.addEventListener('mouseenter', pause);
+    el.addEventListener('focusin', pause);
+    el.addEventListener('mouseleave', resume);
+    el.addEventListener('focusout', () => setTimeout(resume, 0));
+    el.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } });
     return close;
+  }
+
+  // ---------- Foco e avisos para leitores de tela ----------
+  // Telas que se redesenham com innerHTML destroem o elemento focado e o foco cai no <body>.
+  // captureFocus guarda "qual era o controle" (por atributos estáveis + posição); restoreFocus o encontra no HTML novo.
+  // Só devolve o foco se ele realmente se perdeu: quem já foi para outro lugar não é puxado de volta.
+  function captureFocus(container) {
+    const el = document.activeElement;
+    if (!container || !el || el === document.body || el === container || !container.contains(el)) return null;
+    const attrs = [...el.attributes].filter((a) => ['id', 'name', 'href'].includes(a.name) || a.name.startsWith('data-'));
+    const tag = el.tagName.toLowerCase();
+    const classes = [...el.classList].filter((c) => !/^(is-|show$|menu-open$)/.test(c)).map((c) => `.${CSS.escape(c)}`).join('');
+    const exact = tag + attrs.map((a) => `[${a.name}="${CSS.escape(a.value)}"]`).join('');
+    const loose = tag + classes + attrs.filter((a) => a.name.startsWith('data-')).map((a) => `[${a.name}]`).join('');
+    const idx = [...container.querySelectorAll(loose)].indexOf(el);
+    const sel = typeof el.selectionStart === 'number' ? [el.selectionStart, el.selectionEnd] : null;
+    return { exact, loose, idx, sel };
+  }
+
+  function restoreFocus(container, sig) {
+    if (!sig || !container?.isConnected) return false;
+    const now = document.activeElement;
+    if (now && now !== document.body && now !== document.documentElement && now.isConnected) return false;
+    const usable = (x) => x && !x.disabled && x.getAttribute('aria-hidden') !== 'true';
+    let el = container.querySelector(sig.exact);
+    if (!usable(el)) {
+      const all = [...container.querySelectorAll(sig.loose)].filter(usable);
+      el = all.length ? all[Math.min(Math.max(sig.idx, 0), all.length - 1)] : null;
+    }
+    if (!el) return false;
+    el.focus({ preventScroll: true });
+    if (sig.sel && el.setSelectionRange) { try { el.setSelectionRange(...sig.sel); } catch { /* tipo sem seleção */ } }
+    return document.activeElement === el;
+  }
+
+  // Redesenha (fn) sem perder o foco do teclado dentro de container.
+  function keepFocus(container, fn) {
+    const sig = captureFocus(container);
+    const out = fn();
+    restoreFocus(container, sig);
+    return out;
+  }
+
+  // Fala uma mensagem curta para leitores de tela (região #sr-live, sempre presente no index.html).
+  let announceTimer = 0;
+  function announce(message) {
+    const live = document.getElementById('sr-live');
+    if (!live) return;
+    clearTimeout(announceTimer);
+    live.textContent = '';
+    announceTimer = setTimeout(() => { live.textContent = message; }, 60); // limpar antes faz repetir a mesma frase
   }
 
   // ---------- Modais ----------
   let modalSeq = 0;
+  // Com uma janela aberta, o resto da página fica inerte (sem foco, sem clique, fora da árvore de acessibilidade);
+  // com janelas empilhadas, só a de cima é interativa.
+  const INERT_SEL = '.skip-link, .scene-bar, .float-nav, #app, .sitefoot';
+  function syncInert() {
+    const host = document.getElementById('modal-root');
+    if (!host) return;
+    const open = [...host.querySelectorAll(':scope > .modal-overlay')].filter((o) => !o.dataset.closing);
+    document.querySelectorAll(INERT_SEL).forEach((el) => {
+      if (open.length) { el.inert = true; el.dataset.modalInert = '1'; }
+      else if (el.dataset.modalInert) { el.inert = false; delete el.dataset.modalInert; }
+    });
+    open.forEach((o, i) => { o.inert = i < open.length - 1; });
+  }
+  // Qualquer jeito de limpar o #modal-root (troca de rota, fechar) também libera o resto da página.
+  const modalHost = document.getElementById('modal-root');
+  if (modalHost) new MutationObserver(syncInert).observe(modalHost, { childList: true });
   const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
   // beforeClose (opcional, pode ser async): chamado quando o usuário tenta fechar ("x", Cancelar, Esc, clique fora).
@@ -115,6 +212,56 @@ const UI = (() => {
     const r = (el.querySelector('img') || el).getBoundingClientRect();
     return r.width && r.height && r.bottom > 0 && r.top < innerHeight ? r : null;
   };
+
+  // Cor que predomina em uma ou mais imagens: agrupa os pixels por matiz (12 faixas + cinzas), escolhe o grupo
+  // mais presente e vivo e devolve a média dele (#rrggbb) ou null. Imagens de outro site precisam de CORS.
+  const colorCache = new Map();
+  function dominantColor(urls) {
+    const list = (Array.isArray(urls) ? urls : [urls]).filter(Boolean);
+    const key = list.join('|');
+    if (colorCache.has(key)) return colorCache.get(key);
+    const bins = Array.from({ length: 13 }, () => ({ w: 0, r: 0, g: 0, b: 0 }));
+    const W = 48, H = 27;
+    const c = document.createElement('canvas');
+    c.width = W; c.height = H;
+    const ctx = c.getContext('2d', { willReadFrequently: true });
+    const sample = (url) => new Promise((done) => {
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      img.onload = () => {
+        try {
+          ctx.clearRect(0, 0, W, H);
+          ctx.drawImage(img, 0, 0, W, H);
+          const px = ctx.getImageData(0, 0, W, H).data;
+          for (let i = 0; i < px.length; i += 4) {
+            const r = px[i], g = px[i + 1], b = px[i + 2];
+            const max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min;
+            const s = max ? d / max : 0, v = max / 255;
+            let bin = 12, w = 0.25;
+            if (s > 0.18 && v > 0.15) {
+              let h = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+              h = (h * 60 + 360) % 360;
+              bin = Math.floor(h / 30) % 12;
+              w = s * (0.4 + v);
+            }
+            const B = bins[bin];
+            B.w += w; B.r += r * w; B.g += g * w; B.b += b * w;
+          }
+        } catch { /* imagem sem CORS: ignora */ }
+        done();
+      };
+      img.onerror = () => done();
+      img.src = url;
+    });
+    const p = Promise.all(list.map(sample)).then(() => {
+      const best = bins.reduce((a, b) => (b.w > a.w ? b : a));
+      if (!best.w) return null;
+      const hex = (n) => Math.round(n / best.w).toString(16).padStart(2, '0');
+      return `#${hex(best.r)}${hex(best.g)}${hex(best.b)}`;
+    });
+    colorCache.set(key, p);
+    return p;
+  }
 
   // Troca o conteúdo da janela (fn) e anima a altura da antiga para a nova, em vez de pular.
   function morph(modal, fn) {
@@ -156,9 +303,11 @@ const UI = (() => {
       closed = true;
       clearTimeout(settleTimer);
       overlay.classList.remove('show', 'is-settled'); // o desfoque sai antes da animação (fica leve)
+      overlay.dataset.closing = '1';
       const back = zoom && zoomTo(origin, false);
       setTimeout(() => overlay.remove(), back ? 300 : 240);
       if (!document.querySelector('.modal-overlay.show')) document.body.classList.remove('no-scroll');
+      syncInert(); // libera a página (ou a janela de baixo) antes de devolver o foco
       prevFocus?.focus?.();
       onClose?.(result);
     }
@@ -216,12 +365,14 @@ const UI = (() => {
     if (zoom) modal.classList.add('modal-zoom');
 
     document.getElementById('modal-root').append(overlay);
+    syncInert();
     document.body.classList.add('no-scroll');
     if (zoom) zoomTo(origin, true);
     void modal.offsetWidth; // aplica o estado inicial (escondido) antes de mostrar — a transição de abrir roda
     overlay.classList.add('show');
     // O fundo só é desfocado depois que a janela termina de abrir (desfocar a cada quadro da animação pesa).
-    settleTimer = setTimeout(() => { if (!closed) overlay.classList.add('is-settled'); }, zoom ? 340 : 240);
+    const waitMs = zoom ? 340 : 240;
+    settleTimer = setTimeout(() => { if (!closed) overlay.classList.add('is-settled'); }, waitMs);
     // Quem quiser esperar a abertura terminar (ex.: desenhar gráficos depois).
     const opened = new Promise((r) => setTimeout(r, zoom ? 350 : 250));
     const autofocus = modal.querySelector('[autofocus]') || modal.querySelector('.modal-foot .btn-primary, .modal-foot .btn-danger') || modal.querySelector('[data-close]');
@@ -231,6 +382,7 @@ const UI = (() => {
   }
 
   // Confirmação explícita para ações destrutivas ou com consequências.
+  // danger: o foco inicial fica em "Cancelar" (Enter sem querer não apaga nada).
   function confirm({ title, message, details = [], confirmLabel = 'Confirmar', cancelLabel = 'Cancelar', danger = false }) {
     return new Promise((resolve) => {
       const list = details.length ? `<ul class="confirm-list">${details.map((d) => `<li>${esc(d)}</li>`).join('')}</ul>` : '';
@@ -239,7 +391,7 @@ const UI = (() => {
         size: 'sm',
         body: `<p>${esc(message)}</p>${list}`,
         footer: `
-          <button type="button" class="btn btn-ghost" data-close>${esc(cancelLabel)}</button>
+          <button type="button" class="btn btn-ghost" data-close ${danger ? 'autofocus' : ''}>${esc(cancelLabel)}</button>
           <button type="button" class="btn ${danger ? 'btn-danger' : 'btn-primary'}" data-ok>${esc(confirmLabel)}</button>`,
         onClose: (result) => resolve(result === true),
       });
@@ -304,5 +456,5 @@ const UI = (() => {
     }
   }
 
-  return { esc, inkFor, typeColor, typeChip, energyDot, formatDate, toast, openModal, morph, confirm, prompt, copyText };
+  return { esc, inkFor, typeColor, typeChip, energyDot, formatDate, toast, openModal, morph, dominantColor, confirm, prompt, copyText, captureFocus, restoreFocus, keepFocus, announce, syncInert };
 })();

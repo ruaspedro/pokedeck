@@ -13,6 +13,7 @@ const ImageFit = (() => {
   // kind: 'banner' (faixa larga) ou 'avatar' (quadrado). Devolve o ajuste escolhido ou null se cancelar.
   function open(url, kind, initial) {
     return new Promise((resolve) => {
+      const id = `fit-${Math.random().toString(36).slice(2, 8)}`;
       let fit = { ...DEFAULT, ...(initial || {}) };
       let result = null;
       const m = UI.openModal({
@@ -20,14 +21,15 @@ const ImageFit = (() => {
         size: kind === 'avatar' ? 'sm' : 'lg',
         body: `
           <div class="fit">
-            <div class="fit-frame fit-${kind}" tabindex="0" aria-label="Arraste para posicionar a imagem">
+            <div class="fit-frame fit-${kind}" tabindex="0" role="group" aria-roledescription="área de enquadramento" aria-label="Posição da imagem, use as setas do teclado para mover" aria-describedby="${id}-hint">
               <img src="${UI.esc(url)}" alt="" draggable="false">
               <span class="fit-grid" aria-hidden="true"></span>
             </div>
-            <p class="muted small fit-hint">Arraste a imagem para posicionar. Use o zoom para aproximar.</p>
+            <p class="muted small fit-hint" id="${id}-hint">Arraste a imagem para posicionar, ou foque a área e use as setas do teclado (Shift anda mais). Use o zoom para aproximar; com a área focada, + e − também dão zoom.</p>
+            <p class="sr-only" id="${id}-status" role="status" aria-live="polite"></p>
             <div class="fit-row">
               <label class="field field-inline fit-zoom"><span>Zoom</span>
-                <input type="range" min="1" max="4" step="0.01" value="${fit.z}" aria-label="Zoom">
+                <input type="range" min="1" max="4" step="0.05" value="${fit.z}" aria-label="Zoom" aria-valuetext="${Math.round(fit.z * 100)}%">
                 <output>${Math.round(fit.z * 100)}%</output>
               </label>
               <button type="button" class="btn btn-ghost btn-sm" data-fit-reset>Centralizar</button>
@@ -40,10 +42,18 @@ const ImageFit = (() => {
       const img = frame.querySelector('img');
       const zoom = m.body.querySelector('.fit-zoom input');
       const out = m.body.querySelector('.fit-zoom output');
+      const status = m.body.querySelector(`#${id}-status`);
       const draw = () => {
         img.setAttribute('style', style(fit));
         zoom.value = fit.z;
         out.textContent = `${Math.round(fit.z * 100)}%`;
+        zoom.setAttribute('aria-valuetext', out.textContent); // "150%" em vez de "1.5"
+      };
+      // Quem usa o teclado não vê a imagem andar: diz a posição e o zoom (espera a pessoa parar de apertar).
+      let sayTimer = 0;
+      const say = () => {
+        clearTimeout(sayTimer);
+        sayTimer = setTimeout(() => { status.textContent = `Posição horizontal ${Math.round(fit.x)}%, vertical ${Math.round(fit.y)}%, zoom ${Math.round(fit.z * 100)}%.`; }, 350);
       };
 
       // Quanto a imagem "sobra" além da moldura em cada direção (para o arraste ter a velocidade certa).
@@ -64,13 +74,14 @@ const ImageFit = (() => {
           fit.y = clamp(start.y - ((ev.clientY - start.py) / oy) * 100, 0, 100);
           draw();
         };
+        // pointercancel (toque interrompido) e lostpointercapture também encerram o arraste;
+        // sem isso a imagem continuava "grudada" no ponteiro e a classe is-dragging ficava presa.
         const up = () => {
           frame.classList.remove('is-dragging');
-          frame.removeEventListener('pointermove', move);
-          frame.removeEventListener('pointerup', up);
+          ['pointermove', 'pointerup', 'pointercancel', 'lostpointercapture'].forEach((t) => frame.removeEventListener(t, t === 'pointermove' ? move : up));
         };
         frame.addEventListener('pointermove', move);
-        frame.addEventListener('pointerup', up);
+        ['pointerup', 'pointercancel', 'lostpointercapture'].forEach((t) => frame.addEventListener(t, up));
       });
       // Roda do mouse dá zoom; setas do teclado movem.
       frame.addEventListener('wheel', (e) => {
@@ -79,16 +90,22 @@ const ImageFit = (() => {
         draw();
       }, { passive: false });
       frame.addEventListener('keydown', (e) => {
+        if (['+', '=', '-', '_'].includes(e.key)) {
+          e.preventDefault();
+          fit.z = clamp(fit.z + (e.key === '+' || e.key === '=' ? 0.1 : -0.1), 1, 4);
+          draw(); say();
+          return;
+        }
         const step = e.shiftKey ? 10 : 2;
         const map = { ArrowLeft: ['x', -step], ArrowRight: ['x', step], ArrowUp: ['y', -step], ArrowDown: ['y', step] };
         if (!map[e.key]) return;
         e.preventDefault();
         const [k, d] = map[e.key];
         fit[k] = clamp(fit[k] + d, 0, 100);
-        draw();
+        draw(); say();
       });
       zoom.addEventListener('input', () => { fit.z = +zoom.value; draw(); });
-      m.body.querySelector('[data-fit-reset]').addEventListener('click', () => { fit = { ...DEFAULT }; draw(); });
+      m.body.querySelector('[data-fit-reset]').addEventListener('click', () => { fit = { ...DEFAULT }; draw(); say(); });
       m.foot.querySelector('[data-ok]').addEventListener('click', () => {
         result = { x: Math.round(fit.x * 10) / 10, y: Math.round(fit.y * 10) / 10, z: Math.round(fit.z * 100) / 100 };
         m.close();

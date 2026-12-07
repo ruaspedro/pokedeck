@@ -1,5 +1,5 @@
 /* ==========================================================
-   Pokedeckt – estilos
+   PokeDeck – estilos
    ========================================================== */
 
 :root {
@@ -93,6 +93,8 @@ button, input, select, textarea { font: inherit; color: inherit; }
   background: var(--ink); color: var(--bg); padding: 8px 12px; border-radius: 8px;
 }
 .skip-link:focus { top: 8px; }
+/* O #app recebe o foco por programa ao trocar de página (tabindex="-1"): não é um controle, então sem contorno. */
+#app:focus { outline: none; }
 
 :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; border-radius: 6px; }
 
@@ -228,11 +230,21 @@ main { flex: 1; width: 100%; outline: none; }
 }
 .type-chip::before { content: ''; width: 10px; height: 10px; border-radius: 50%; background: var(--tc); }
 .energy-dot {
-  display: inline-block; width: 16px; height: 16px; border-radius: 50%;
-  background: var(--tc); border: 2px solid color-mix(in srgb, var(--tc) 55%, black);
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 18px; height: 18px; padding: 0 2px; border-radius: 50%;
+  background: var(--tc); color: var(--ti, #fff);
+  border: 2px solid color-mix(in srgb, var(--tc) 55%, black);
+  font-family: var(--font-px); font-size: 0.56rem; font-weight: 700; line-height: 1;
   vertical-align: middle;
 }
 .energy-dot + .energy-dot { margin-left: 2px; }
+/* Dica do tipo: o canto de cima/esquerda encosta exatamente no canto de baixo/direita do quadradinho (diagonal). */
+.energy-dot { position: relative; cursor: help; }
+.energy-dot[data-tip]:hover::after {
+  content: attr(data-tip); position: absolute; top: calc(100% + 2px); left: calc(100% + 2px); z-index: 30; pointer-events: none; /* +2px = borda do quadradinho */
+  padding: 3px 6px; white-space: nowrap; font-family: var(--font-px); font-size: .6rem; font-weight: 700; line-height: 1.2;
+  color: #f3f1ea; background: #0c0c12; border: 2px solid #3a3a4c; box-shadow: 2px 2px 0 rgb(0 0 0 / 45%);
+}
 
 /* ---------- Badges e medidor ---------- */
 .badge {
@@ -359,13 +371,14 @@ main { flex: 1; width: 100%; outline: none; }
   display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
   padding-bottom: 16px; margin-bottom: 16px; border-bottom: 1px solid var(--line);
 }
-.deck-name-wrap { position: relative; flex: 1; min-width: 200px; display: flex; flex-direction: column; }
+.deck-name-wrap { position: relative; flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .deck-name {
   width: 100%; font-size: 1.5rem; font-weight: 900; padding: 4px 36px 4px 10px;
   border: 1px solid transparent; border-radius: var(--radius-sm); background: transparent;
 }
 .deck-name:hover { border-color: var(--line-strong); }
-.deck-name:focus { border-color: var(--focus); background: var(--surface); outline: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--focus) 25%, transparent); }
+.deck-name:focus:not(:focus-visible) { border-color: var(--focus); background: var(--surface); outline: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--focus) 25%, transparent); }
+.deck-name:focus-visible { border-color: var(--focus); background: var(--surface); outline: 2px solid var(--focus); outline-offset: 2px; }
 .deck-name-icon { position: absolute; right: 10px; top: 12px; color: var(--muted); pointer-events: none; }
 .deck-name-error { padding-left: 10px; }
 .deck-name-error:empty { display: none; }
@@ -594,7 +607,7 @@ main { flex: 1; width: 100%; outline: none; }
   }
   .editor-tabs button[aria-selected="true"] { background: var(--brand); color: var(--brand-ink); }
   .tab-count { font-variant-numeric: tabular-nums; opacity: .85; }
-  .editor-body { grid-template-columns: 1fr; }
+  .editor-body { grid-template-columns: minmax(0, 1fr); }
   .deck-pane { position: static; max-height: none; }
   .editor[data-tab="search"] .deck-pane, .editor[data-tab="deck"] .search-pane { display: none; }
   .detail { grid-template-columns: 1fr; }
@@ -614,6 +627,4 @@ main { flex: 1; width: 100%; outline: none; }
   .editor-head .save-state { order: 3; }
   .modal-foot .field-inline { flex-direction: column; align-items: stretch; gap: 4px; }
 }
-
-/* As animações fazem parte da identidade do site (pedido do usuário): não são desligadas por "reduzir movimento". */
 

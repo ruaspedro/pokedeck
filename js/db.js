@@ -1,4 +1,4 @@
-// Banco local do Pokedeckt (IndexedDB, dentro do navegador).
+// Banco local do PokeDeck (IndexedDB, dentro do navegador).
 // Interface assíncrona e simples para poder trocar por um backend no futuro sem mexer nas telas.
 const Db = (() => {
   const NAME = 'pokedeckt';
@@ -42,7 +42,7 @@ const Db = (() => {
         resolve(db);
       };
       req.onerror = () => reject(req.error || new Error('Não foi possível abrir o banco local.'));
-      req.onblocked = () => reject(new Error('Feche as outras abas do Pokedeckt e recarregue a página.'));
+      req.onblocked = () => reject(new Error('Feche as outras abas do PokeDeck e recarregue a página.'));
     }).catch((err) => {
       dbPromise = null;
       throw err;

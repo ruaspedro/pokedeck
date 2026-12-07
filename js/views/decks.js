@@ -21,19 +21,20 @@ const DeckCards = (() => {
   const { esc } = UI;
 
   // Capa: imagem enviada, uma carta escolhida ou (automática) até 3 cartas em leque.
-  function cover(deck) {
+  function cover(deck, kind = 'deck') {
     if (deck.cover?.image) return `<div class="cover cover-img" style="background-image:url('${esc(deck.cover.image)}')"></div>`;
     const chosen = deck.cover?.card && deck.cards.find((c) => c.id === deck.cover.card);
     if (chosen) return `<div class="cover cover-1 cover-chosen"><img src="${esc(Api.image(chosen.image))}" alt="" loading="lazy"></div>`;
     // Automática: prioriza Pokémon, depois o resto.
     const sorted = [...deck.cards].sort((a, b) => (a.category === 'Pokémon' ? -1 : 0) - (b.category === 'Pokémon' ? -1 : 0));
     const picks = sorted.slice(0, 3);
-    if (!picks.length) return `<div class="cover cover-empty">${Icons.layers}<span>Deck vazio</span></div>`;
+    if (!picks.length) return `<div class="cover cover-empty">${Icons.layers}<span>${kind === 'list' ? 'Lista vazia' : 'Deck vazio'}</span></div>`;
     return `<div class="cover cover-${picks.length}">${picks.map((c) => `<img src="${esc(Api.image(c.image))}" alt="" loading="lazy">`).join('')}</div>`;
   }
 
   const qtyOf = (c) => c.qty || 1;
   const count = (deck) => deck.cards.reduce((n, c) => n + qtyOf(c), 0);
+  const valueTitle = (rates) => `Valor estimado de mercado (Cardmarket / TCGplayer via TCGdex${rates?.date ? ` · cotação de ${rates.date}` : ''})`;
 
   // Valor estimado em reais (ou em euros quando não há cotação); null sem preço.
   function value(deck, rates) {
@@ -51,18 +52,18 @@ const DeckCards = (() => {
     const buy = !!list.system; // Buylist ou Curtidas (listas padrão)
     return `
       <article class="deck-card list-card" data-id="${esc(list.id)}" data-kind="list">
-        <a class="deck-card-link" href="${href}" aria-label="Abrir lista ${esc(list.name)}">${cover(list)}</a>
+        <a class="deck-card-link" href="${href}" aria-label="Abrir lista ${esc(list.name)}">${cover(list, 'list')}</a>
         <div class="deck-card-body">
           <div class="deck-card-title">
             <h3><a href="${href}">${esc(list.name)}</a></h3>
             <span class="deck-badges">${list.visibility === 'private' ? `<span class="badge badge-private" title="Só você vê esta lista">${PixelIcons.icon('lock')} Privada</span>` : ''}${list.system === 'buylist' ? '<span class="badge badge-buy">Compras</span>' : list.system === 'likes' ? `<span class="badge badge-like">${PixelIcons.icon('heart')} Curtidas</span>` : ''}</span>
           </div>
-          <p class="deck-card-count"><strong>${n}</strong> ${n === 1 ? 'carta' : 'cartas'}${v ? ` <span class="deck-card-value" title="Valor estimado de mercado">≈ ${v.text}</span>` : ''}</p>
+          <p class="deck-card-count"><strong>${n}</strong> ${n === 1 ? 'carta' : 'cartas'}${v ? ` <span class="deck-card-value" title="${esc(valueTitle(rates))}">≈ ${v.text}</span>` : ''}</p>
           ${list.description ? `<p class="small muted">${esc(list.description)}</p>` : ''}
           <p class="small muted">Atualizada em ${UI.formatDate(list.updatedAt)}</p>
         </div>
         <div class="deck-card-actions">
-          ${editable ? `<a class="btn btn-primary btn-sm" href="${href}">${Icons.edit} Editar</a>` : `<a class="btn btn-ghost btn-sm" href="${href}">Ver lista</a>`}
+          ${editable ? `<a class="btn btn-primary btn-sm" href="${href}" aria-label="Editar lista ${esc(list.name)}">${Icons.edit} Editar</a>` : `<a class="btn btn-ghost btn-sm" href="${href}" aria-label="Ver lista ${esc(list.name)}">Ver lista</a>`}
           <button type="button" class="icon-btn" data-deck-action="export" title="Copiar lista" aria-label="Copiar lista de ${esc(list.name)}">${Icons.list}</button>
           ${editable && !buy ? `<button type="button" class="icon-btn icon-btn-danger" data-deck-action="delete" title="Excluir" aria-label="Excluir ${esc(list.name)}">${Icons.trash}</button>` : ''}
         </div>
@@ -84,17 +85,17 @@ const DeckCards = (() => {
         <div class="deck-card-body">
           <div class="deck-card-title">
             <h3>${title}</h3>
-            <span class="deck-badges">${deck.visibility === 'private' ? `<span class="badge badge-private" title="Só você vê este deck">${PixelIcons.icon('lock')} Privado</span>` : ''}<span class="badge ${ready ? 'badge-ok' : 'badge-warn'}">${ready ? `${Icons.check} Pronto` : 'Rascunho'}</span></span>
+            <span class="deck-badges">${deck.visibility === 'private' ? `<span class="badge badge-private" title="Só você vê este deck">${PixelIcons.icon('lock')} Privado</span>` : ''}<span class="badge ${ready ? 'badge-ok' : 'badge-warn'}">${ready ? `${Icons.check} Pronto` : `${Icons.edit} Rascunho`}</span></span>
           </div>
-          <div class="meter ${n === Rules.DECK_SIZE ? 'is-full' : ''}" role="progressbar" aria-valuemin="0" aria-valuemax="${Rules.DECK_SIZE}" aria-valuenow="${n}" aria-label="Cartas no deck">
+          <div class="meter ${n === Rules.DECK_SIZE ? 'is-full' : ''}" role="progressbar" aria-valuemin="0" aria-valuemax="${Rules.DECK_SIZE}" aria-valuenow="${n}" aria-label="Cartas no deck ${esc(deck.name)}">
             <span style="width:${pct}%"></span>
           </div>
-          <p class="deck-card-count"><strong>${n}</strong>/${Rules.DECK_SIZE} cartas${v ? ` <span class="deck-card-value" title="Valor estimado de mercado">≈ ${v.text}</span>` : ''}</p>
+          <p class="deck-card-count"><strong>${n}</strong>/${Rules.DECK_SIZE} cartas${v ? ` <span class="deck-card-value" title="${esc(valueTitle(rates))}">≈ ${v.text}</span>` : ''}</p>
           <p class="deck-card-cats small muted">Pokémon ${byCat['Pokémon']} · Treinador ${byCat['Treinador']} · Energia ${byCat['Energia']}</p>
           <p class="small muted">Atualizado em ${UI.formatDate(deck.updatedAt)}</p>
         </div>
         <div class="deck-card-actions">
-          ${editable ? `<a class="btn btn-primary btn-sm" href="${href}">${Icons.edit} Editar</a>
+          ${editable ? `<a class="btn btn-primary btn-sm" href="${href}" aria-label="Editar deck ${esc(deck.name)}">${Icons.edit} Editar</a>
           <button type="button" class="icon-btn" data-deck-action="duplicate" title="Duplicar" aria-label="Duplicar ${esc(deck.name)}">${Icons.copy}</button>` : ''}
           <button type="button" class="icon-btn" data-deck-action="export" title="Copiar lista" aria-label="Copiar lista de ${esc(deck.name)}">${Icons.list}</button>
           ${editable ? `<button type="button" class="icon-btn icon-btn-danger" data-deck-action="delete" title="Excluir" aria-label="Excluir ${esc(deck.name)}">${Icons.trash}</button>` : ''}
@@ -121,7 +122,7 @@ const DeckCards = (() => {
       UI.toast('Lista copiada para a área de transferência.', { type: 'success' });
       return;
     }
-    UI.openModal({ title: 'Lista do deck', body: `<textarea class="export-box" readonly rows="14">${esc(text)}</textarea>` });
+    UI.openModal({ title: isList ? 'Cartas da lista' : 'Lista do deck', body: `<textarea class="export-box" readonly rows="14" aria-label="Lista em texto">${esc(text)}</textarea>` });
   }
 
   async function create() {

@@ -18,6 +18,5 @@ function ExploreView(root, { query = '', type = '', set = '', illustrator = '', 
     onOpen: (card, lang, siblings) => CardDetail.open(card.id, { name: card.name, mode: 'explore', lang, siblings }),
   });
   const off = Collection.onChange(() => search.refresh());
-  if (!query) search.focus();
   return { destroy: off };
 }

@@ -104,6 +104,39 @@ const Auth = (() => {
     return startSession(record);
   }
 
+  async function verifyRecovery(username, email) {
+    const u = norm(username);
+    const e = norm(email);
+    if (!u) throw new AuthError('Informe o nome de usuário da conta.', 'recUsername');
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)) throw new AuthError('Digite um e-mail válido.', 'recEmail');
+    const record = await Db.getBy('users', 'username', u);
+    // Mensagem única para não revelar qual dos campos existe no banco local.
+    if (!record || norm(record.email) !== e) {
+      throw new AuthError('Usuário e e-mail não conferem com nenhuma conta deste navegador.', 'recEmail');
+    }
+    return publicUser(record);
+  }
+
+  async function resetPassword({ username, email, password, confirm }) {
+    const u = norm(username);
+    const e = norm(email);
+    const record = await Db.getBy('users', 'username', u);
+    if (!record || norm(record.email) !== e) {
+      throw new AuthError('Não foi possível confirmar a conta. Recomece a recuperação.', 'password');
+    }
+    if (String(password ?? '').length < 6) {
+      throw new AuthError('A nova senha precisa ter pelo menos 6 caracteres.', 'password');
+    }
+    if (password !== confirm) {
+      throw new AuthError('As senhas não coincidem. Digite novamente.', 'passwordConfirm');
+    }
+    const salt = hex(crypto.getRandomValues(new Uint8Array(16)));
+    record.salt = salt;
+    record.hash = await hash(password, salt);
+    await Db.put('users', record);
+    return publicUser(record);
+  }
+
   async function logout() {
     await Db.remove('kv', 'session');
     user = null;
@@ -148,5 +181,5 @@ const Auth = (() => {
     return user;
   }
 
-  return { AuthError, init, current, hasAccounts, login, register, logout, updateProfile, onChange, byUsername, byId, listUsers, setFriend };
+  return { AuthError, init, current, hasAccounts, login, register, verifyRecovery, resetPassword, logout, updateProfile, onChange, byUsername, byId, listUsers, setFriend };
 })();

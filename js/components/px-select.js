@@ -5,11 +5,13 @@ const PxSelect = (() => {
   const desc = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value');
   const idxDesc = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'selectedIndex');
   let openOne = null;
+  let uid = 0;
 
   function enhance(select) {
     if (select.dataset.px || select.dataset.native !== undefined) return;
     const multi = select.multiple; // várias escolhas: caixinhas, a lista fica aberta
     select.dataset.px = '1';
+    const optsId = `pxs-opts-${++uid}`;
     const wrap = document.createElement('div');
     // Não copia px-input: o botão já tem o visual de campo (senão vira uma caixa dentro da outra).
     wrap.className = `pxs ${select.className.replace(/\bpx-input\b/g, '')}`.trim();
@@ -18,12 +20,13 @@ const PxSelect = (() => {
     btn.className = 'pxs-btn';
     btn.setAttribute('aria-haspopup', 'listbox');
     btn.setAttribute('aria-expanded', 'false');
-    const label = select.getAttribute('aria-label') || select.closest('label')?.querySelector('span')?.textContent;
-    if (label) btn.setAttribute('aria-label', label);
+    btn.setAttribute('aria-controls', optsId);
+    const extLabel = select.id ? document.querySelector(`label[for="${CSS.escape(select.id)}"]`) : null;
+    const baseLabel = (select.getAttribute('aria-label') || extLabel?.textContent || select.closest('label')?.querySelector('span')?.textContent || select.dataset.label || select.dataset.static || '').trim();
+    if (extLabel) extLabel.addEventListener('click', (e) => { e.preventDefault(); btn.focus(); });
     btn.innerHTML = `<span class="pxs-text"></span>${PixelIcons.icon('down', 'px-arrow pxs-arrow')}`;
     const list = document.createElement('div');
     list.className = 'pxs-list';
-    list.setAttribute('role', 'listbox');
     list.hidden = true;
     select.after(wrap);
     wrap.append(select, btn, list);
@@ -35,16 +38,20 @@ const PxSelect = (() => {
     let active = -1;
 
     function sync() {
+      btn.disabled = select.disabled;
+      wrap.classList.toggle('is-disabled', select.disabled);
       if (multi) {
         // O botão mostra sempre só o nome do filtro (a barra não muda de tamanho); com algo marcado, fica destacado.
         // data-default: valores que contam como "sem filtro" (ex.: Coleção = tenho).
-        const sel = [...select.selectedOptions].filter((o) => o.value).map((o) => o.value);
+        const selOpts = [...select.selectedOptions].filter((o) => o.value);
+        const sel = selOpts.map((o) => o.value);
+        const selNames = selOpts.map((o) => o.textContent.trim());
         const def = (select.dataset.default || '').split(',').filter(Boolean);
         const isDefault = def.length ? sel.length === def.length && def.every((v) => sel.includes(v)) : !sel.length;
         text.textContent = select.dataset.label || '';
         wrap.classList.toggle('is-active', !isDefault);
-        btn.title = sel.length ? [...select.selectedOptions].map((o) => o.textContent).join(', ') : '';
-        btn.disabled = select.disabled;
+        btn.title = selNames.length ? selNames.join(', ') : '';
+        if (baseLabel) btn.setAttribute('aria-label', selNames.length ? `${baseLabel}: ${selNames.join(', ')}` : `${baseLabel}: nenhum selecionado`);
         return;
       }
       const opt = select.selectedOptions[0] || select.options[0];
@@ -52,23 +59,26 @@ const PxSelect = (() => {
       if (select.dataset.static) {
         text.textContent = select.dataset.static;
         btn.title = opt ? `${select.dataset.static}: ${opt.textContent}` : '';
+        if (baseLabel && opt) btn.setAttribute('aria-label', `${baseLabel}: ${opt.textContent.trim()}`);
         wrap.classList.remove('is-active');
-        btn.disabled = select.disabled;
         return;
       }
       const empty = !desc.get.call(select);
       // data-label: texto do botão quando nada está escolhido; data-prefix: texto antes do valor (ex.: "Ordenar por").
-      text.textContent = empty && select.dataset.label ? select.dataset.label
+      const display = empty && select.dataset.label ? select.dataset.label
         : `${select.dataset.prefix ? `${select.dataset.prefix} ` : ''}${opt ? opt.textContent : ''}`;
+      text.textContent = display;
+      if (baseLabel) btn.setAttribute('aria-label', opt && !empty ? `${baseLabel}: ${opt.textContent.trim()}` : baseLabel);
       wrap.classList.toggle('is-active', !empty && !select.dataset.prefix);
-      btn.disabled = select.disabled;
-      wrap.classList.toggle('is-disabled', select.disabled);
     }
 
-    // A lista abre com um campo de busca no topo que filtra as opções enquanto se digita.
-    list.innerHTML = '<input type="search" class="pxs-search" placeholder="Filtrar…" aria-label="Filtrar opções" autocomplete="off" spellcheck="false"><div class="pxs-opts"></div>';
+    // A lista abre com um campo de busca no topo (fora da listbox) + botão "Desmarcar tudo" + listbox de opções.
+    list.innerHTML = `<input type="search" class="pxs-search" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="${optsId}" placeholder="Filtrar…" aria-label="Filtrar opções" autocomplete="off" spellcheck="false"><button type="button" class="pxs-clear" data-clear hidden>Desmarcar tudo</button><div class="pxs-opts" id="${optsId}" role="listbox"${multi ? ' aria-multiselectable="true"' : ''}></div><div class="pxs-none" hidden>Nada encontrado.</div><span class="sr-only pxs-live" aria-live="polite" aria-atomic="true"></span>`;
     const search = list.querySelector('.pxs-search');
+    const clearBtn = list.querySelector('.pxs-clear');
     const opts = list.querySelector('.pxs-opts');
+    const noneEl = list.querySelector('.pxs-none');
+    const live = list.querySelector('.pxs-live');
     const norm = (t) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
     function build() {
@@ -76,19 +86,29 @@ const PxSelect = (() => {
       const items = [...select.options].map((o, i) => [o, i])
         .filter(([o]) => (!multi || o.value) && (!q || norm(o.textContent).includes(q)));
       const check = (o) => (multi ? `<span class="pxs-check ${o.selected ? 'is-on' : ''}" aria-hidden="true"></span>` : '');
-      const clear = multi && select.selectedOptions.length && !q ? '<div class="pxs-clear" data-clear>Desmarcar tudo</div>' : '';
-      opts.innerHTML = clear + (items.length
-        ? items.map(([o, i]) => `<div class="pxs-opt ${multi ? 'is-multi' : ''} ${o.selected ? 'is-on' : ''} ${o.disabled ? 'is-off' : ''}" role="option" data-i="${i}" aria-selected="${o.selected}">${check(o)}${UI.esc(o.textContent)}</div>`).join('')
-        : '<div class="pxs-none">Nada encontrado.</div>');
+      clearBtn.hidden = !(multi && select.selectedOptions.length && !q);
+      opts.innerHTML = items.map(([o, i]) => `<div class="pxs-opt ${multi ? 'is-multi' : ''} ${o.selected ? 'is-on' : ''} ${o.disabled ? 'is-off' : ''}" id="${optsId}-opt-${i}" role="option" data-i="${i}" aria-selected="${o.selected}"${o.disabled ? ' aria-disabled="true"' : ''}>${check(o)}${UI.esc(o.textContent)}</div>`).join('');
+      noneEl.hidden = items.length > 0;
+      if (q) live.textContent = items.length ? `${items.length} ${items.length === 1 ? 'opção' : 'opções'}` : 'Nada encontrado.';
+      else live.textContent = '';
     }
 
-    // Destaque pelo índice entre as opções visíveis.
-    const visible = () => [...opts.querySelectorAll('.pxs-opt')];
+    // Destaque pelo índice entre as opções visíveis habilitadas.
+    const visible = () => [...opts.querySelectorAll('.pxs-opt:not(.is-off)')];
+    function setActiveDesc(el) {
+      const target = search.hidden ? btn : search;
+      const other = search.hidden ? search : btn;
+      other.removeAttribute('aria-activedescendant');
+      if (el?.id) target.setAttribute('aria-activedescendant', el.id);
+      else target.removeAttribute('aria-activedescendant');
+    }
     function highlight(k) {
       const els = visible();
+      if (!els.length) { active = -1; setActiveDesc(null); return; }
       active = Math.max(0, Math.min(els.length - 1, k));
       els.forEach((el, j) => el.classList.toggle('is-active', j === active));
       els[active]?.scrollIntoView({ block: 'nearest' });
+      setActiveDesc(els[active]);
     }
 
     function open() {
@@ -98,6 +118,7 @@ const PxSelect = (() => {
       // Busca só em listas longas (ou quando pedido com data-search); listas curtas abrem direto nas opções.
       const withSearch = select.dataset.search === 'on' || (select.dataset.search !== 'off' && select.options.length >= 8);
       search.hidden = !withSearch;
+      search.setAttribute('aria-expanded', String(withSearch));
       build();
       list.getAnimations().forEach((a) => a.cancel());
       list.hidden = false;
@@ -117,6 +138,9 @@ const PxSelect = (() => {
     function close() {
       if (openOne === close) openOne = null;
       btn.setAttribute('aria-expanded', 'false');
+      search.setAttribute('aria-expanded', 'false');
+      btn.removeAttribute('aria-activedescendant');
+      search.removeAttribute('aria-activedescendant');
       wrap.classList.remove('is-open');
       if (list.hidden) return;
       // Fecha "enrolando" de volta para o botão.
@@ -141,6 +165,8 @@ const PxSelect = (() => {
       if (!select.isConnected) return;
       sync();
       build();
+      highlight(0);
+      (search.hidden ? btn : search).focus();
     }
 
     function choose(i) {
@@ -157,33 +183,43 @@ const PxSelect = (() => {
       btn.focus();
     }
 
-    btn.addEventListener('click', () => (list.hidden ? open() : close()));
-    list.addEventListener('mousedown', (e) => { if (e.target !== search) e.preventDefault(); });
+    btn.addEventListener('click', () => (wrap.classList.contains('is-open') ? close() : open()));
+    list.addEventListener('mousedown', (e) => { if (e.target !== search && !e.target.closest('button')) e.preventDefault(); });
     list.addEventListener('click', (e) => {
       if (e.target.closest('[data-clear]')) return clearAll();
       const el = e.target.closest('.pxs-opt');
       if (el) choose(+el.dataset.i);
     });
+    clearBtn.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); btn.focus(); }
+    });
     search.addEventListener('input', () => { build(); highlight(0); });
     search.addEventListener('keydown', (e) => {
       if (e.key === 'ArrowDown') { e.preventDefault(); highlight(active + 1); }
       else if (e.key === 'ArrowUp') { e.preventDefault(); highlight(active - 1); }
+      else if (e.key === 'Home') { e.preventDefault(); highlight(0); }
+      else if (e.key === 'End') { e.preventDefault(); highlight(visible().length - 1); }
       else if (e.key === 'Enter') { e.preventDefault(); const el = visible()[active]; if (el) choose(+el.dataset.i); }
       else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); btn.focus(); }
-      else if (e.key === 'Tab') close();
+      else if (e.key === 'Tab' && clearBtn.hidden) close();
     });
     btn.addEventListener('keydown', (e) => {
-      if (list.hidden) {
+      if (!wrap.classList.contains('is-open')) {
         if (['ArrowDown', 'ArrowUp', 'Enter', ' '].includes(e.key)) { e.preventDefault(); open(); }
         return;
       }
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); return; }
       // Sem campo de busca, o próprio botão navega pela lista aberta.
       if (!search.hidden) return;
       if (e.key === 'ArrowDown') { e.preventDefault(); highlight(active + 1); }
       else if (e.key === 'ArrowUp') { e.preventDefault(); highlight(active - 1); }
+      else if (e.key === 'Home') { e.preventDefault(); highlight(0); }
+      else if (e.key === 'End') { e.preventDefault(); highlight(visible().length - 1); }
       else if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); const el = visible()[active]; if (el) choose(+el.dataset.i); }
-      else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); }
-      else if (e.key === 'Tab') close();
+      else if (e.key === 'Tab' && clearBtn.hidden) close();
+    });
+    wrap.addEventListener('focusout', (e) => {
+      if (wrap.classList.contains('is-open') && e.relatedTarget && !wrap.contains(e.relatedTarget)) close();
     });
 
     // Mantém o botão certo quando o código troca opções, valor ou desativa o select.
@@ -206,7 +242,7 @@ const PxSelect = (() => {
       if (query && !search.hidden) { search.value = query; build(); }
       highlight(activeIdx);
     };
-    select._pxsState = () => ({ open: !list.hidden, query: search.value, active });
+    select._pxsState = () => ({ open: wrap.classList.contains('is-open'), query: search.value, active });
     sync();
   }
 
@@ -220,7 +256,11 @@ const PxSelect = (() => {
     scan(document.body);
     new MutationObserver((muts) => muts.forEach((m) => m.addedNodes.forEach(scan))).observe(document.body, { childList: true, subtree: true });
     document.addEventListener('pointerdown', (e) => { if (openOne && !e.target.closest('.pxs.is-open')) openOne(); });
-    window.addEventListener('resize', () => openOne?.());
+    // Ignora resize apenas vertical (teclado virtual no celular não fecha a lista ao digitar).
+    let lastW = window.innerWidth;
+    window.addEventListener('resize', () => {
+      if (window.innerWidth !== lastW) { lastW = window.innerWidth; openOne?.(); }
+    });
   }
 
   return { init, enhance };

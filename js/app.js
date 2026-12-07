@@ -2,23 +2,30 @@
 // Rotas: #/perfil[/aba], #/u/:usuario[/aba], #/collection, #/decks, #/deck/:id, #/pokedex[?n=], #/tcg[?q=], #/regras.
 (() => {
   const root = document.getElementById('app');
+  const routeStatus = document.getElementById('route-status');
   let current = null;
   let currentHash = location.hash || '#/';
   let ready = false;
+  let firstRender = true; // a primeira tela (logo depois da entrada) não puxa o foco
+  let lastTitle = '';
+
+  // Título da página (aba do navegador e leitores de tela): "Tela · PokeDeck".
+  const SITE = 'PokeDeck';
+  const PROFILE_TITLES = { collection: 'Minha coleção', decks: 'Meus decks', lists: 'Minhas listas', friends: 'Amigos', stats: 'Estatísticas' };
 
   const routes = [
-    { pattern: /^#\/deck\/([\w-]+)$/, nav: 'decks', view: (m) => EditorView(root, m[1]) },
+    { pattern: /^#\/deck\/([\w-]+)$/, nav: 'decks', title: () => 'Editor de deck', view: (m) => EditorView(root, m[1]) },
     { pattern: /^#\/decks$/, nav: 'decks', redirect: '#/perfil/decks' },
     { pattern: /^#\/collection$/, nav: 'collection', redirect: '#/perfil/collection' },
     // Lista própria abre no mesmo editor dos decks; lista de outro treinador abre só para ver.
-    { pattern: /^#\/list\/([\w-]+)$/, nav: 'profile', view: (m) => (Lists.get(m[1]) ? EditorView(root, m[1], 'list') : ListView(root, m[1])) },
-    { pattern: /^#\/pokedex$/, nav: 'pokedex', view: (m, qs) => PokedexView(root, { open: qs.get('n') }) },
-    { pattern: /^#\/(?:tcg|explorar)$/, nav: 'tcg', view: (m, qs) => ExploreView(root, { query: qs.get('q') || '', type: qs.get('type') || '', set: qs.get('set') || '', illustrator: qs.get('illustrator') || '', rarity: qs.get('rarity') || '', lang: qs.get('lang') || 'pt' }) },
-    { pattern: /^#\/regras$/, nav: 'rules', view: () => RulesView(root) },
+    { pattern: /^#\/list\/([\w-]+)$/, nav: 'profile', title: (m) => (Lists.get(m[1]) ? 'Editor de lista' : 'Lista de cartas'), view: (m) => (Lists.get(m[1]) ? EditorView(root, m[1], 'list') : ListView(root, m[1])) },
+    { pattern: /^#\/pokedex$/, nav: 'pokedex', title: () => 'Pokédex', view: (m, qs) => PokedexView(root, { open: qs.get('n') }) },
+    { pattern: /^#\/(?:tcg|explorar)$/, nav: 'tcg', title: () => 'TCG: buscar cartas', view: (m, qs) => ExploreView(root, { query: qs.get('q') || '', type: qs.get('type') || '', set: qs.get('set') || '', illustrator: qs.get('illustrator') || '', rarity: qs.get('rarity') || '', lang: qs.get('lang') || 'pt' }) },
+    { pattern: /^#\/regras$/, nav: 'rules', title: () => 'Regras de montagem', view: () => RulesView(root) },
     // A aba Collection do perfil é a tela "My Collection" (o menu destaca a aba certa).
-    { pattern: /^#\/perfil(?:\/(\w+))?$/, nav: (m) => (m[1] === 'collection' ? 'collection' : m[1] === 'decks' ? 'decks' : 'profile'), view: (m) => ProfileView(root, { tab: m[1] }) },
-    { pattern: /^#\/u\/([^/?]+)(?:\/(\w+))?$/, nav: 'profile-other', view: (m) => ProfileView(root, { username: decodeURIComponent(m[1]), tab: m[2] }) },
-    { pattern: /^#\/?$/, nav: 'profile', view: () => ProfileView(root) },
+    { pattern: /^#\/perfil(?:\/(\w+))?$/, nav: (m) => (m[1] === 'collection' ? 'collection' : m[1] === 'decks' ? 'decks' : 'profile'), title: (m) => PROFILE_TITLES[m[1]] || 'Meu perfil', view: (m) => ProfileView(root, { tab: m[1] }) },
+    { pattern: /^#\/u\/([^/?]+)(?:\/(\w+))?$/, nav: 'profile-other', title: (m) => `Perfil de ${decodeURIComponent(m[1])}`, view: (m) => ProfileView(root, { username: decodeURIComponent(m[1]), tab: m[2] }) },
+    { pattern: /^#\/?$/, nav: 'profile', title: () => 'Meu perfil', view: () => ProfileView(root) },
   ];
 
   // Qual perfil uma rota mostra ('me', um usuário ou null), para manter a rolagem entre abas do mesmo perfil.
@@ -63,6 +70,18 @@
       root.animate([{ opacity: 0, transform: 'translateY(14px)' }, { opacity: 1, transform: 'none' }], { duration: 320, easing: 'cubic-bezier(.2, .8, .3, 1)' });
     }
     const nav = typeof route.nav === 'function' ? route.nav(match) : route.nav;
+
+    // Rota nova: título da página, aviso para leitores de tela e foco no conteúdo (o menu e o link usado ficam para trás).
+    // Troca de aba dentro do mesmo perfil mantém o foco no link da aba.
+    const title = route.title ? route.title(match) : SITE;
+    document.title = `${title} · ${SITE}`;
+    if (title !== lastTitle) {
+      if (routeStatus) routeStatus.textContent = title;
+      else UI.announce(`${title}`);
+    }
+    lastTitle = title;
+    if (!firstRender && !keepScroll) root.focus({ preventScroll: true });
+    firstRender = false;
 
     document.querySelectorAll('[data-nav]').forEach((a) => {
       if (a.dataset.nav === nav) a.setAttribute('aria-current', 'page');
@@ -175,46 +194,8 @@
     return `#${[f(0), f(8), f(4)].map((v) => Math.round(v * 255).toString(16).padStart(2, '0')).join('')}`;
   }
 
-  // Cor que predomina numa imagem (papel de parede): agrupa os pixels por matiz e escolhe o grupo mais
-  // presente e vivo; devolve a média desse grupo. Fica guardada por endereço.
-  const imageColors = new Map();
-  function imageColor(url) {
-    if (imageColors.has(url)) return imageColors.get(url);
-    const p = new Promise((resolve) => {
-      const img = new Image();
-      img.onload = () => {
-        try {
-          const W = 48, H = 27, c = document.createElement('canvas');
-          c.width = W; c.height = H;
-          const ctx = c.getContext('2d', { willReadFrequently: true });
-          ctx.drawImage(img, 0, 0, W, H);
-          const px = ctx.getImageData(0, 0, W, H).data;
-          const bins = Array.from({ length: 13 }, () => ({ w: 0, r: 0, g: 0, b: 0 })); // 12 matizes + cinzas
-          for (let i = 0; i < px.length; i += 4) {
-            const r = px[i], g = px[i + 1], b = px[i + 2];
-            const max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min;
-            const s = max ? d / max : 0, v = max / 255;
-            let bin = 12, w = 0.25;
-            if (s > 0.18 && v > 0.15) {
-              let h = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
-              h = (h * 60 + 360) % 360;
-              bin = Math.floor(h / 30) % 12;
-              w = s * (0.4 + v);
-            }
-            const B = bins[bin];
-            B.w += w; B.r += r * w; B.g += g * w; B.b += b * w;
-          }
-          const best = bins.reduce((a, b) => (b.w > a.w ? b : a));
-          const hex = (n) => Math.round(n / best.w).toString(16).padStart(2, '0');
-          resolve(best.w ? `#${hex(best.r)}${hex(best.g)}${hex(best.b)}` : null);
-        } catch { resolve(null); }
-      };
-      img.onerror = () => resolve(null);
-      img.src = url;
-    });
-    imageColors.set(url, p);
-    return p;
-  }
+  // Cor que predomina numa imagem (papel de parede).
+  const imageColor = (url) => UI.dominantColor([url]);
 
   // Sincroniza a cor de destaque do perfil com o papel de parede (fica salva no perfil para visitantes também).
   async function syncAccent() {

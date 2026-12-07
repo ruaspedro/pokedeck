@@ -8,6 +8,11 @@ const Carousel = (() => {
   function mount(root) {
     if (root.dataset.mounted) return;
     root.dataset.mounted = '1';
+    root.setAttribute('role', 'region');
+    root.setAttribute('aria-roledescription', 'carrossel');
+    if (!root.getAttribute('aria-label') && !root.getAttribute('aria-labelledby')) {
+      root.setAttribute('aria-label', 'Carrossel');
+    }
     const viewport = root.querySelector('.car-viewport');
     const track = root.querySelector('.car-track');
     const originals = [...track.children];
@@ -19,12 +24,56 @@ const Carousel = (() => {
     prev.className = 'car-btn car-prev'; next.className = 'car-btn car-next';
     prev.setAttribute('aria-label', 'Anterior'); next.setAttribute('aria-label', 'Próximo');
     prev.innerHTML = PixelIcons.icon('left', 'px-arrow'); next.innerHTML = PixelIcons.icon('right', 'px-arrow');
-    root.append(prev, next);
 
     const autoplay = root.dataset.autoplay !== '0'; // "girar sozinho" (escolhido no Editar perfil)
+
+    const pauseBtn = document.createElement('button');
+    pauseBtn.type = 'button';
+    pauseBtn.className = 'car-pause';
+    pauseBtn.hidden = true;
+    pauseBtn.style.cssText = 'min-width:18px;height:18px;padding:0 3px;display:none;align-items:center;justify-content:center;cursor:pointer;background:var(--accent,var(--brand));color:var(--accent-ink,var(--brand-ink));border:2px solid #0c0c12;box-shadow:0 1px 0 #0c0c12;font-size:.5rem;line-height:1;';
+    root.append(prev, next);
+    // Com título de seção (perfil), o botão fica ao lado do título; sem título (ex.: BBCode), no canto do carrossel.
+    const sectionTitle = root.closest('.pf-section')?.querySelector('.pf-section-head > .px-title');
+    if (sectionTitle) {
+      pauseBtn.style.alignSelf = 'center';
+      pauseBtn.style.marginBottom = getComputedStyle(sectionTitle).marginBottom; // mesma margem do título: centro alinhado ao texto
+      pauseBtn.style.marginRight = 'auto'; // empurra o "Adicionar" para a direita
+      sectionTitle.after(pauseBtn);
+    } else {
+      Object.assign(pauseBtn.style, { position: 'absolute', top: '3px', right: '3px', zIndex: '3' });
+      root.append(pauseBtn);
+    }
+
     let looping = false, setW = 0, x = 0, last = 0, pausedUntil = 0, raf = 0, anim = null;
+    let userPaused = false, hoverPaused = false, focusPaused = false;
     let drag = null, moved = false, downAt = 0;
     const HOLD = 250; // segurar mais que isso não conta como clique
+
+    function syncPauseBtn() {
+      const show = autoplay && looping;
+      pauseBtn.hidden = !show;
+      pauseBtn.style.display = show ? 'inline-flex' : 'none';
+      pauseBtn.setAttribute('aria-pressed', String(userPaused));
+      pauseBtn.setAttribute('aria-label', userPaused ? 'Retomar rotação do carrossel' : 'Pausar rotação do carrossel');
+      pauseBtn.title = userPaused ? 'Retomar rotação' : 'Pausar rotação';
+      pauseBtn.textContent = userPaused ? '▶' : '❚❚';
+    }
+
+    function stopLoop() {
+      if (raf) { cancelAnimationFrame(raf); raf = 0; }
+    }
+
+    function syncLoop() {
+      if (!looping || !autoplay || userPaused) {
+        stopLoop();
+        return;
+      }
+      if (!raf && root.isConnected) {
+        last = performance.now();
+        raf = requestAnimationFrame(loop);
+      }
+    }
 
     // Só gira (e clona os itens) quando eles não cabem na largura.
     function measure() {
@@ -33,7 +82,12 @@ const Carousel = (() => {
       const fits = track.scrollWidth <= viewport.clientWidth + 2;
       looping = !fits;
       root.classList.toggle('is-static', fits);
-      if (fits) { x = 0; return; }
+      if (fits) {
+        x = 0;
+        syncPauseBtn();
+        syncLoop();
+        return;
+      }
       const gap = parseFloat(getComputedStyle(track).columnGap) || 0;
       setW = track.scrollWidth + gap;
       originals.forEach((el) => {
@@ -45,16 +99,18 @@ const Carousel = (() => {
       });
       x = ((x % setW) + setW) % setW;
       apply();
+      syncPauseBtn();
+      syncLoop();
     }
 
     const wrapX = (v) => ((v % setW) + setW) % setW;
     function apply() { track.style.transform = `translate3d(${-Math.round(x)}px, 0, 0)`; }
 
     function loop(now) {
-      if (!root.isConnected) return; // tela trocada: para
+      if (!root.isConnected || !looping || !autoplay || userPaused) { raf = 0; return; }
       const dt = Math.min(0.1, (now - last) / 1000);
       last = now;
-      if (autoplay && looping && !drag && !anim && now >= pausedUntil) {
+      if (!drag && !anim && !hoverPaused && !focusPaused && now >= pausedUntil) {
         x = wrapX(x + SPEED * dt);
         apply();
       }
@@ -62,6 +118,18 @@ const Carousel = (() => {
     }
 
     function pause() { pausedUntil = performance.now() + PAUSE; }
+
+    pauseBtn.addEventListener('click', () => {
+      userPaused = !userPaused;
+      syncPauseBtn();
+      syncLoop();
+    });
+    root.addEventListener('mouseenter', () => { hoverPaused = true; });
+    root.addEventListener('mouseleave', () => { hoverPaused = false; });
+    root.addEventListener('focusin', () => { focusPaused = true; });
+    root.addEventListener('focusout', (e) => {
+      if (!root.contains(e.relatedTarget)) focusPaused = false;
+    });
 
     // Paginação: anda um item (carta/Pokémon) para o lado, parando alinhado no começo de um item.
     let animTo = null, animId = 0;
@@ -108,18 +176,21 @@ const Carousel = (() => {
       if (!moved && Math.abs(dx) > 5) { moved = true; viewport.setPointerCapture(drag.id); root.classList.add('is-dragging'); }
       if (moved) { x = wrapX(drag.startPos - dx); apply(); }
     });
-    const end = () => {
+    const end = (cancel) => {
+      if (cancel) downAt = 0;
       if (!drag) return;
       drag = null;
       root.classList.remove('is-dragging');
       if (moved) pause();
     };
-    viewport.addEventListener('pointerup', end);
-    viewport.addEventListener('pointercancel', end);
-    // Só um clique rápido (sem arrastar e sem segurar) abre a carta/Pokémon.
+    viewport.addEventListener('pointerup', () => { end(false); setTimeout(() => { downAt = 0; }, 0); });
+    viewport.addEventListener('pointercancel', () => end(true));
+    // Só um clique rápido (sem arrastar e sem segurar) abre a carta/Pokémon; ativação por teclado (downAt === 0) sempre funciona.
     viewport.addEventListener('click', (e) => {
-      if (moved || performance.now() - downAt > HOLD) { e.preventDefault(); e.stopPropagation(); }
+      const held = downAt > 0 && performance.now() - downAt > HOLD;
+      if (moved || held) { e.preventDefault(); e.stopPropagation(); }
       moved = false;
+      downAt = 0;
     }, true);
     viewport.addEventListener('dragstart', (e) => e.preventDefault());
 
@@ -127,8 +198,6 @@ const Carousel = (() => {
     // Imagens carregando podem mudar a largura dos itens.
     track.querySelectorAll('img').forEach((img) => { if (!img.complete) img.addEventListener('load', measure, { once: true }); });
     measure();
-    last = performance.now();
-    raf = requestAnimationFrame(loop);
   }
 
   const mountAll = (root) => root.querySelectorAll('.carousel').forEach(mount);

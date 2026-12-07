@@ -7,7 +7,7 @@ function ListView(root, id) {
     list = await Lists.find(id);
     if (!alive) return;
     if (!list) {
-      root.innerHTML = '<section class="page page-narrow"><div class="empty empty-hero"><h2>Lista não encontrada</h2><a class="btn btn-primary" href="#/perfil/lists">Minhas listas</a></div></section>';
+      root.innerHTML = '<section class="page page-narrow"><div class="empty empty-hero"><h1>Lista não encontrada</h1><a class="btn btn-primary" href="#/perfil/lists">Minhas listas</a></div></section>';
       return;
     }
     isMine = !!Lists.get(id);
@@ -75,7 +75,7 @@ function ListView(root, id) {
   };
 
   const off = Lists.onChange(() => { if (alive && isMine) { list = Lists.get(id); if (list) render(); } });
-  root.innerHTML = '<section class="page"><div class="detail-loading"><div class="spinner"></div></div></section>';
+  root.innerHTML = `<section class="page">${Loader.html('Carregando lista')}</section>`;
   load();
   return { destroy: () => { alive = false; off(); root.onclick = null; } };
 }

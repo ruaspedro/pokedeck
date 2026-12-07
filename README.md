@@ -1,4 +1,4 @@
-# Pokedeckt
+# PokeDeck
 
 Criação e organização de decks de Pokémon TCG. Front-end puro (HTML, CSS e JavaScript, sem build) que consome a API pública [TCGdex](https://tcgdex.dev/) em português.
 
@@ -16,7 +16,7 @@ O `setup.bat` instala o que falta e abre o site:
 - escolhe uma porta livre (5500, ou a próxima disponível);
 - sobe o servidor local e abre o site em http://localhost:5500 no navegador.
 
-Para parar o site, feche a janela "Pokedeckt - servidor". Para abrir de novo, rode o `setup.bat` outra vez.
+Para parar o site, feche a janela "PokeDeck - servidor". Para abrir de novo, rode o `setup.bat` outra vez.
 
 ### Linux / macOS
 

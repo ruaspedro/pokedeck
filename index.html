@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Pokedeckt · Decks de Pokémon TCG</title>
-  <meta name="description" content="Pokedeckt: crie e organize decks de Pokémon TCG usando a API TCGdex.">
+  <title>PokeDeck · Decks de Pokémon TCG</title>
+  <meta name="description" content="PokeDeck: crie e organize decks de Pokémon TCG usando a API TCGdex.">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%23fff' stroke='%231d1d27' stroke-width='3'/%3E%3Cpath d='M2 16a14 14 0 0 1 28 0Z' fill='%23e3350d' stroke='%231d1d27' stroke-width='3'/%3E%3Ccircle cx='16' cy='16' r='4.5' fill='%23fff' stroke='%231d1d27' stroke-width='3'/%3E%3C/svg%3E">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -37,7 +37,7 @@
     <p class="gate-status" role="status" aria-live="polite">Carregando…</p>
 
     <form class="gate-card" role="dialog" aria-modal="true" aria-labelledby="gate-title" novalidate>
-      <h1 class="sr-only" id="gate-title">Entrar no Pokedeckt</h1>
+      <h1 class="sr-only" id="gate-title">Entrar no PokeDeck</h1>
       <div class="gate-tabs" role="tablist" aria-label="Entrar ou criar conta">
         <button type="button" role="tab" class="px-btn" data-mode="login" aria-selected="true">Log in</button>
         <button type="button" role="tab" class="px-btn" data-mode="register" aria-selected="false">Criar conta</button>
@@ -45,25 +45,45 @@
 
       <div class="field" data-mode-field="login">
         <label for="gate-identifier"><span>Usuário ou e-mail</span></label>
-        <input id="gate-identifier" name="identifier" type="text" autocomplete="username" autocapitalize="none" spellcheck="false">
+        <input id="gate-identifier" name="identifier" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" aria-describedby="gate-error">
       </div>
+      <p class="gate-recover-hint" data-mode-field="recover" hidden>Confirme o usuário e o e-mail da conta salva neste navegador.</p>
+      <div class="field" data-mode-field="recover" hidden>
+        <label for="gate-rec-username"><span>Nome de usuário</span></label>
+        <input id="gate-rec-username" name="recUsername" type="text" maxlength="20" autocomplete="username" autocapitalize="none" spellcheck="false" aria-describedby="gate-error">
+      </div>
+      <div class="field" data-mode-field="recover" hidden>
+        <label for="gate-rec-email"><span>E-mail cadastrado</span></label>
+        <input id="gate-rec-email" name="recEmail" type="email" autocomplete="email" aria-describedby="gate-error">
+      </div>
+      <p class="gate-recover-hint" data-mode-field="reset" hidden><span id="gate-reset-who"></span> Defina uma nova senha (mín. 6 caracteres).</p>
       <div class="field" data-mode-field="register" hidden>
         <label for="gate-username"><span>Nome de usuário</span></label>
-        <input id="gate-username" name="username" type="text" maxlength="20" autocomplete="username" autocapitalize="none" spellcheck="false">
+        <input id="gate-username" name="username" type="text" maxlength="20" autocomplete="username" autocapitalize="none" spellcheck="false" aria-describedby="gate-error">
       </div>
       <div class="field" data-mode-field="register" hidden>
         <label for="gate-email"><span>E-mail</span></label>
-        <input id="gate-email" name="email" type="email" autocomplete="email">
+        <input id="gate-email" name="email" type="email" autocomplete="email" aria-describedby="gate-error">
       </div>
-      <div class="field">
-        <label for="gate-password"><span>Senha</span></label>
+      <div class="field" data-mode-field="login register reset">
+        <label for="gate-password"><span id="gate-pw-label">Senha</span></label>
         <div class="pw-wrap">
-          <input id="gate-password" name="password" type="password" autocomplete="current-password">
+          <input id="gate-password" name="password" type="password" autocomplete="current-password" aria-describedby="gate-error">
           <button type="button" class="icon-btn pw-toggle" aria-label="Mostrar senha" aria-pressed="false"></button>
         </div>
       </div>
-      <p class="field-error gate-error" aria-live="assertive"></p>
+      <div class="field" data-mode-field="reset" hidden>
+        <label for="gate-password-confirm"><span>Confirmar nova senha</span></label>
+        <div class="pw-wrap">
+          <input id="gate-password-confirm" name="passwordConfirm" type="password" autocomplete="new-password" aria-describedby="gate-error">
+          <button type="button" class="icon-btn pw-toggle" aria-label="Mostrar confirmação de senha" aria-pressed="false"></button>
+        </div>
+      </div>
+      <p class="gate-success" id="gate-success" role="status" aria-live="polite"></p>
+      <p class="field-error gate-error" id="gate-error" role="alert" aria-live="assertive"></p>
       <button class="btn btn-primary px-btn gate-submit" type="submit">Entrar</button>
+      <button type="button" class="gate-link" data-mode-field="login" data-action="recover">Esqueci minha senha</button>
+      <button type="button" class="gate-link" data-mode-field="recover reset" data-action="back-login" hidden><span aria-hidden="true">←</span> Voltar para o login</button>
       <p class="muted gate-note">Conta salva neste navegador.</p>
     </form>
 
@@ -78,9 +98,9 @@
     <div class="scene-pets" aria-hidden="true"></div>
     <div class="scene-ui">
       <div class="scene-left">
-        <a href="#/perfil" class="scene-logo" aria-label="Pokedeckt, meu perfil">
+        <a href="#/perfil" class="scene-logo" aria-label="PokeDeck, meu perfil">
           <svg class="brand-logo" viewBox="0 0 16 16" shape-rendering="crispEdges" aria-hidden="true"><path fill="#0e0e15" d="M5 0h6v1h2v1h1v2h1v2h1v4h-1v2h-1v2h-1v1h-2v1H5v-1H3v-1H2v-2H1v-2H0V6h1V4h1V2h1V1h2z"/><path fill="#c9170a" d="M5 1h6v1h2v2h1v2h1v1H10V6H6v1H1V6h1V4h1V2h2z"/><path fill="#d4d4d8" d="M1 9h5v1h4V9h5v1h-1v2h-1v2h-2v1H5v-1H3v-2H2v-2H1z"/><path fill="#f3f1ea" d="M7 7h2v2H7z"/></svg>
-          <span class="scene-logo-text">Pokedeckt</span>
+          <span class="scene-logo-text">PokeDeck</span>
         </a>
         <form class="scene-search" role="search" autocomplete="off">
           <span class="scene-search-icon" aria-hidden="true"></span>
@@ -96,11 +116,11 @@
 
   <!-- Abas flutuantes (recolhíveis) -->
   <nav class="float-nav" aria-label="Navegação principal">
-    <a href="#/perfil" class="float-tab float-profile" data-nav="profile"></a>
-    <a href="#/perfil/collection" class="float-tab" data-nav="collection"><span class="float-ico" data-icon="collection"></span><span class="float-label">Minha coleção</span></a>
-    <a href="#/perfil/decks" class="float-tab" data-nav="decks"><span class="float-ico" data-icon="decks"></span><span class="float-label">Meus decks</span></a>
-    <a href="#/pokedex" class="float-tab" data-nav="pokedex"><span class="float-ico" data-icon="pokedex"></span><span class="float-label">Pokédex</span></a>
-    <a href="#/tcg" class="float-tab" data-nav="tcg"><span class="float-ico" data-icon="tcg"></span><span class="float-label">TCG</span></a>
+    <a href="#/perfil" class="float-tab float-profile" data-nav="profile" aria-label="Meu perfil"></a>
+    <a href="#/perfil/collection" class="float-tab" data-nav="collection" aria-label="Minha coleção"><span class="float-ico" data-icon="collection"></span><span class="float-label">Minha coleção</span></a>
+    <a href="#/perfil/decks" class="float-tab" data-nav="decks" aria-label="Meus decks"><span class="float-ico" data-icon="decks"></span><span class="float-label">Meus decks</span></a>
+    <a href="#/pokedex" class="float-tab" data-nav="pokedex" aria-label="Pokédex"><span class="float-ico" data-icon="pokedex"></span><span class="float-label">Pokédex</span></a>
+    <a href="#/tcg" class="float-tab" data-nav="tcg" aria-label="TCG"><span class="float-ico" data-icon="tcg"></span><span class="float-label">TCG</span></a>
     <button type="button" class="float-tab float-toggle" aria-expanded="true" aria-label="Recolher abas"><span class="float-ico" data-icon="collapse"></span><span class="float-label">Recolher</span></button>
   </nav>
 
@@ -113,48 +133,51 @@
 
   <div id="modal-root"></div>
   <div id="toast-root"></div>
+  <!-- Avisos falados por leitores de tela: troca de página, mover itens, etc. (UI.announce) -->
+  <div id="sr-live" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
+  <div id="route-status" class="sr-only" aria-live="polite" aria-atomic="true"></div>
 
-  <script src="js/icons.js"></script>
-  <script src="js/ui.js"></script>
-  <script src="js/loader.js"></script>
-  <script src="js/api.js"></script>
-  <script src="js/prices.js"></script>
-  <script src="js/db.js"></script>
-  <script src="js/storage.js"></script>
-  <script src="js/collection.js"></script>
-  <script src="js/lists.js"></script>
-  <script src="js/likes.js"></script>
-  <script src="js/pets-data.js"></script>
-  <script src="js/card-filters.js"></script>
-  <script src="js/settings.js"></script>
-  <script src="js/auth.js"></script>
-  <script src="js/images.js"></script>
-  <script src="js/bbcode.js"></script>
-  <script src="js/pixel-icons.js"></script>
-  <script src="js/rules.js"></script>
-  <script src="js/price-history.js"></script>
-  <script src="js/components/px-chart.js"></script>
-  <script src="js/components/pager.js"></script>
-  <script src="js/components/card-detail.js"></script>
-  <script src="js/components/card-search.js"></script>
-  <script src="js/views/decks.js"></script>
-  <script src="js/views/editor.js"></script>
-  <script src="js/views/explore.js"></script>
-  <script src="js/views/rules.js"></script>
-  <script src="js/carousel.js"></script>
-  <script src="js/components/search-dropdown.js"></script>
-  <script src="js/stats-ui.js"></script>
-  <script src="js/views/profile.js"></script>
-  <script src="js/views/pokedex.js"></script>
-  <script src="js/views/list.js"></script>
-  <script src="js/components/color-picker.js"></script>
-  <script src="js/look.js"></script>
-  <script src="js/components/image-fit.js"></script>
-  <script src="js/components/px-select.js"></script>
-  <script src="js/components/profile-edit.js"></script>
-  <script src="js/components/settings-modal.js"></script>
-  <script src="js/scene.js"></script>
-  <script src="js/gate.js"></script>
-  <script src="js/app.js"></script>
+  <script defer src="js/icons.js"></script>
+  <script defer src="js/ui.js"></script>
+  <script defer src="js/loader.js"></script>
+  <script defer src="js/api.js"></script>
+  <script defer src="js/prices.js"></script>
+  <script defer src="js/db.js"></script>
+  <script defer src="js/storage.js"></script>
+  <script defer src="js/collection.js"></script>
+  <script defer src="js/lists.js"></script>
+  <script defer src="js/likes.js"></script>
+  <script defer src="js/pets-data.js"></script>
+  <script defer src="js/card-filters.js"></script>
+  <script defer src="js/settings.js"></script>
+  <script defer src="js/auth.js"></script>
+  <script defer src="js/images.js"></script>
+  <script defer src="js/bbcode.js"></script>
+  <script defer src="js/pixel-icons.js"></script>
+  <script defer src="js/rules.js"></script>
+  <script defer src="js/price-history.js"></script>
+  <script defer src="js/components/px-chart.js"></script>
+  <script defer src="js/components/pager.js"></script>
+  <script defer src="js/components/card-detail.js"></script>
+  <script defer src="js/components/card-search.js"></script>
+  <script defer src="js/views/decks.js"></script>
+  <script defer src="js/views/editor.js"></script>
+  <script defer src="js/views/explore.js"></script>
+  <script defer src="js/views/rules.js"></script>
+  <script defer src="js/carousel.js"></script>
+  <script defer src="js/components/search-dropdown.js"></script>
+  <script defer src="js/stats-ui.js"></script>
+  <script defer src="js/views/profile.js"></script>
+  <script defer src="js/views/pokedex.js"></script>
+  <script defer src="js/views/list.js"></script>
+  <script defer src="js/components/color-picker.js"></script>
+  <script defer src="js/look.js"></script>
+  <script defer src="js/components/image-fit.js"></script>
+  <script defer src="js/components/px-select.js"></script>
+  <script defer src="js/components/profile-edit.js"></script>
+  <script defer src="js/components/settings-modal.js"></script>
+  <script defer src="js/scene.js"></script>
+  <script defer src="js/gate.js"></script>
+  <script defer src="js/app.js"></script>
 </body>
 </html>
