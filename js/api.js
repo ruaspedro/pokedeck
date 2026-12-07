@@ -37,7 +37,7 @@ const Api = (() => {
       .join('&');
   }
 
-  function searchCards({ name, category, type, set, illustrator, rarity, sort, dexId, page = 1, perPage = 24, lang = 'pt' }) {
+  function searchCards({ name, category, type, set, illustrator, rarity, sort, order, dexId, page = 1, perPage = 24, lang = 'pt' }) {
     const q = query({
       name: name?.trim(),
       category,
@@ -48,6 +48,7 @@ const Api = (() => {
       dexId: dexId ? `eq:${dexId}` : '',
       image: 'notnull:', // ignora cartas sem imagem no idioma
       'sort:field': sort || '',
+      'sort:order': sort && order ? order : '', // ex.: DESC para nome Z–A
       'pagination:page': page,
       'pagination:itemsPerPage': perPage,
     });

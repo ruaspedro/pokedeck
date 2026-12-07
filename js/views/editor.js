@@ -143,6 +143,7 @@ function EditorView(root, id, kind = 'deck') {
   // ---------- Filtros ----------
   const isActive = () => !!f.q || !!f.liked || MULTI.some((k) => f[k].length);
   const opt = (v, label, cur) => `<option value="${esc(v)}" ${String(v) === String(cur) ? 'selected' : ''}>${esc(label)}</option>`;
+  const sopt = (v, label, cur, pair, dir, group = label) => `<option value="${esc(v)}" data-pair="${pair}" data-dir="${dir}" data-label="${esc(group)}" ${String(v) === String(cur) ? 'selected' : ''}>${esc(label)}</option>`; // par do menu Ordem (▼/▲)
   const mopt = (v, label, list) => `<option value="${esc(v)}" ${list.includes(String(v)) ? 'selected' : ''}>${esc(label)}</option>`;
 
   function setOptions() {
@@ -169,7 +170,7 @@ function EditorView(root, id, kind = 'deck') {
         <select class="lb-filter" multiple data-f="set" data-label="Expansão" aria-label="Expansão">${setOptions()}</select>
         <select class="lb-filter" multiple data-f="ill" data-label="Ilustrador" aria-label="Ilustrador">${[...new Set([...f.ill, ...deck.cards.map((c) => c.illustrator).filter(Boolean)])].sort((a, b) => a.localeCompare(b)).map((n) => mopt(n, n, f.ill)).join('')}</select>
         <select class="lb-filter" multiple data-f="show" data-label="Coleção" aria-label="Coleção">${mopt('have', 'tenho', f.show)}${mopt('missing', 'não tenho', f.show)}</select>
-        <select class="lb-filter lb-sort" data-f="sort" data-static="Ordem" aria-label="Ordenar">${opt('', 'padrão', f.sort)}${opt('name', 'nome (A–Z)', f.sort)}${opt('expensive', 'mais caras', f.sort)}${opt('cheap', 'mais baratas', f.sort)}${opt('qty', 'mais cópias', f.sort)}</select>
+        <select class="lb-filter lb-sort" data-f="sort" data-static="Ordem" data-sort-toggle aria-label="Ordenar">${opt('', 'padrão', f.sort)}${sopt('name', 'nome (A–Z)', f.sort, 'name', 'desc', 'nome')}${sopt('name_desc', 'nome (Z–A)', f.sort, 'name', 'asc', 'nome')}${sopt('expensive', 'mais caras', f.sort, 'price', 'desc')}${sopt('cheap', 'mais baratas', f.sort, 'price', 'asc', 'mais caras')}${sopt('qty', 'mais cópias', f.sort, 'qty', 'desc')}${sopt('qty_asc', 'menos cópias', f.sort, 'qty', 'asc', 'mais cópias')}</select>
         <button type="button" class="lb-like ${f.liked ? 'is-on' : ''}" data-f-liked aria-pressed="${!!f.liked}" aria-label="Só cartas que curti" title="Só as cartas que curti">${PixelIcons.icon('heart')}</button>
       </div>`;
   }
@@ -195,6 +196,8 @@ function EditorView(root, id, kind = 'deck') {
       expensive: (x, y) => (unit(y) ?? -1) - (unit(x) ?? -1),
       cheap: (x, y) => (unit(x) ?? Infinity) - (unit(y) ?? Infinity),
       qty: (x, y) => y.qty - x.qty || x.name.localeCompare(y.name, 'pt'),
+      qty_asc: (x, y) => x.qty - y.qty || x.name.localeCompare(y.name, 'pt'),
+      name_desc: (x, y) => y.name.localeCompare(x.name, 'pt'),
     };
     return rows.sort(sorters[f.sort] || sorters['']);
   }
@@ -506,7 +509,7 @@ function EditorView(root, id, kind = 'deck') {
           <section class="dk-sec">
             <h3 class="dk-sec-title">Visibilidade</h3>
             <div class="dk-vis" role="radiogroup" aria-label="Visibilidade">
-              <button type="button" class="dk-vis-btn" role="radio" data-vis="public">${PixelIcons.icon('eye')}<span><strong>Público</strong><small>Aparece no seu perfil para outros treinadores.</small></span></button>
+              <button type="button" class="dk-vis-btn" role="radio" data-vis="public">${PixelIcons.icon('eye')}<span><strong>Público</strong><small>Aparece no seu perfil para outros usuários.</small></span></button>
               <button type="button" class="dk-vis-btn" role="radio" data-vis="private">${PixelIcons.icon('lock')}<span><strong>Privado</strong><small>Só você vê ${noun}.</small></span></button>
             </div>
             ${isList ? `<label class="px-check dk-hide-value"><input type="checkbox" data-hide-value ${deck.hideValue ? 'checked' : ''}> Esconder o valor desta lista</label>` : ''}
@@ -526,7 +529,7 @@ function EditorView(root, id, kind = 'deck') {
             <div class="dk-row dk-import-row">
               <label class="btn btn-ghost btn-sm dk-file">${Icons.plus} Carregar arquivo<input type="file" accept=".txt,text/plain" class="sr-only"></label>
               <button type="button" class="btn btn-primary btn-sm dk-import-btn" data-dk="import">Importar</button>
-              <label class="px-check"><input type="checkbox" data-dk-replace> Substituir as cartas atuais</label>
+              <label class="px-check"><input type="checkbox" data-dk-replace> Substituir cartas</label>
             </div>
           </section>
           ${deck.system ? '' : `<section class="dk-sec">
@@ -552,10 +555,10 @@ function EditorView(root, id, kind = 'deck') {
       const dir = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : -1;
       const next = btns[(i + dir + btns.length) % btns.length];
       deck.visibility = next.dataset.vis;
-      S.patch(deck.id, { visibility: deck.visibility });
+      setDirty(true); // só grava no botão Salvar do editor
       paintVis();
       next.focus();
-      UI.toast(deck.visibility === 'private' ? `Privado: só você vê ${noun}.` : 'Público: aparece no seu perfil.', { type: 'success', timeout: 2200 });
+      UI.toast(`${deck.visibility === 'private' ? 'Privado' : 'Público'}. Clique em Salvar para manter.`, { type: 'info', timeout: 2200 });
     });
     const paintCover = () => {
       body.querySelector('.dk-cover-prev').innerHTML = DeckCards.cover(deck, isList ? 'list' : 'deck');
@@ -570,8 +573,9 @@ function EditorView(root, id, kind = 'deck') {
     };
     const setCover = (cover) => {
       deck.cover = cover;
-      S.patch(deck.id, { cover }); // vale na hora, sem precisar salvar
+      setDirty(true); // só grava no botão Salvar do editor (sair sem salvar avisa)
       paintCover();
+      renderAll();
     };
     paintCover();
     body.querySelector('input[type=file]').addEventListener('change', async (e) => {
@@ -581,7 +585,7 @@ function EditorView(root, id, kind = 'deck') {
     body.addEventListener('change', (e) => {
       if (!e.target.matches('[data-hide-value]')) return;
       deck.hideValue = e.target.checked;
-      S.patch(deck.id, { hideValue: deck.hideValue });
+      setDirty(true);
       renderAll();
     });
     body.addEventListener('click', async (e) => {
@@ -601,9 +605,9 @@ function EditorView(root, id, kind = 'deck') {
       const v = e.target.closest('[data-vis]');
       if (v) {
         deck.visibility = v.dataset.vis;
-        S.patch(deck.id, { visibility: deck.visibility }); // vale na hora, sem precisar salvar
+        setDirty(true); // só grava no botão Salvar do editor
         paintVis();
-        UI.toast(deck.visibility === 'private' ? `Privado: só você vê ${noun}.` : 'Público: aparece no seu perfil.', { type: 'success', timeout: 2200 });
+        UI.toast(`${deck.visibility === 'private' ? 'Privado' : 'Público'}. Clique em Salvar para manter.`, { type: 'info', timeout: 2200 });
         return;
       }
       const act = e.target.closest('[data-dk]')?.dataset.dk;

@@ -70,7 +70,7 @@ const DeckCards = (() => {
       </article>`;
   }
 
-  // editable: false mostra o deck de outro treinador (sem editar nem excluir).
+  // editable: false mostra o deck de outro usuário (sem editar nem excluir).
   function card(deck, { rates = null, editable = true } = {}) {
     const n = Rules.total(deck);
     const ready = Rules.isReady(deck);
@@ -108,9 +108,13 @@ const DeckCards = (() => {
 
   // Ordens das abas Decks e Lists.
   const SORTS = {
-    updated_new: ['alterados recentemente', (x, y) => (y.updatedAt || 0) - (x.updatedAt || 0)],
-    value_high: ['mais caros', (x, y, r) => (value(y, r)?.n ?? -1) - (value(x, r)?.n ?? -1)],
-    owned: ['mais cartas na minha coleção', (x, y) => ownedIn(y) - ownedIn(x) || (y.updatedAt || 0) - (x.updatedAt || 0)],
+    // [rótulo, ordenação, par, direção, rótulo do par] — no menu Ordem cada par vira uma linha com seta (▼/▲).
+    updated_new: ['alterados recentemente', (x, y) => (y.updatedAt || 0) - (x.updatedAt || 0), 'updated', 'desc', 'alterados recentemente'],
+    updated_old: ['alterados há mais tempo', (x, y) => (x.updatedAt || 0) - (y.updatedAt || 0), 'updated', 'asc', 'alterados recentemente'],
+    value_high: ['mais caros', (x, y, r) => (value(y, r)?.n ?? -1) - (value(x, r)?.n ?? -1), 'value', 'desc', 'mais caros'],
+    value_low: ['mais baratos', (x, y, r) => (value(x, r)?.n ?? Infinity) - (value(y, r)?.n ?? Infinity), 'value', 'asc', 'mais caros'],
+    owned: ['mais cartas na minha coleção', (x, y) => ownedIn(y) - ownedIn(x) || (y.updatedAt || 0) - (x.updatedAt || 0), 'owned', 'desc', 'mais cartas na minha coleção'],
+    owned_low: ['menos cartas na minha coleção', (x, y) => ownedIn(x) - ownedIn(y) || (y.updatedAt || 0) - (x.updatedAt || 0), 'owned', 'asc', 'mais cartas na minha coleção'],
   };
   const sort = (decks, key, rates) => [...decks].sort((x, y) => (SORTS[key] || SORTS.updated_new)[1](x, y, rates));
 

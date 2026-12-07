@@ -29,6 +29,7 @@ function createCardSearch(root, { mode = 'explore', getDeck, onAdd, onOpen, lang
   let res = { buf: [], fetched: 0, done: false, loading: false, error: null, page: 1 };
 
   const opt = (v, label, cur) => `<option value="${esc(v)}" ${String(v) === String(cur) ? 'selected' : ''}>${esc(label)}</option>`;
+  const sopt = (v, label, cur, pair, dir, group = label) => `<option value="${esc(v)}" data-pair="${pair}" data-dir="${dir}" data-label="${esc(group)}" ${String(v) === String(cur) ? 'selected' : ''}>${esc(label)}</option>`; // par do menu Ordem (▼/▲)
   const mopt = (v, label, list) => `<option value="${esc(v)}" ${list.includes(String(v)) ? 'selected' : ''}>${esc(label)}</option>`;
   const isActive = () => !!f.q || MULTI.some((k) => f[k].length);
 
@@ -50,7 +51,7 @@ function createCardSearch(root, { mode = 'explore', getDeck, onAdd, onOpen, lang
         <select class="lb-filter" multiple data-f="rar" data-label="Raridade" aria-label="Raridade">${rarOptions()}</select>
         <select class="lb-filter" multiple data-f="ill" data-label="Ilustrador" aria-label="Ilustrador">${illOptions()}</select>
         <select class="lb-filter" multiple data-f="show" data-label="Coleção" aria-label="Coleção">${mopt('have', 'tenho', f.show)}${mopt('missing', 'não tenho', f.show)}</select>
-        <select class="lb-filter lb-sort" data-f="sort" data-static="Ordem" aria-label="Ordenar">${opt('', 'padrão', f.sort)}${opt('name', 'nome (A–Z)', f.sort)}${opt('price_desc', 'preço (maior)', f.sort)}${opt('price_asc', 'preço (menor)', f.sort)}</select>
+        <select class="lb-filter lb-sort" data-f="sort" data-static="Ordem" data-sort-toggle aria-label="Ordenar">${opt('', 'padrão', f.sort)}${sopt('name', 'nome (A–Z)', f.sort, 'name', 'desc', 'nome')}${sopt('name_desc', 'nome (Z–A)', f.sort, 'name', 'asc', 'nome')}${sopt('price_desc', 'preço (maior)', f.sort, 'price', 'desc', 'preço')}${sopt('price_asc', 'preço (menor)', f.sort, 'price', 'asc', 'preço')}</select>
       </div>
       <p class="lb-filter-note muted small" id="${typeNoteId}" aria-live="polite" ${noType ? '' : 'hidden'}>${noType ? 'Filtro de Tipo disponível apenas para cartas de Pokémon.' : ''}</p>`;
   }
@@ -187,7 +188,8 @@ function createCardSearch(root, { mode = 'explore', getDeck, onAdd, onOpen, lang
       rows.forEach((r) => { r._price = Prices.unitBRL(r.price, priceRates); });
       return sortByPrice(rows);
     }
-    return f.sort === 'name' ? rows.sort((x, y) => x.name.localeCompare(y.name)) : rows.sort((x, y) => (y.addedAt || 0) - (x.addedAt || 0));
+    if (f.sort === 'name' || f.sort === 'name_desc') return rows.sort((x, y) => (f.sort === 'name' ? 1 : -1) * x.name.localeCompare(y.name));
+    return rows.sort((x, y) => (y.addedAt || 0) - (x.addedAt || 0));
   }
 
   // Busca na TCGdex até ter cartas suficientes para a página pedida (e uma a mais, para saber se há próxima).
@@ -200,7 +202,7 @@ function createCardSearch(root, { mode = 'explore', getDeck, onAdd, onOpen, lang
       let per = CHUNK;
       if (want - res.buf.length > CHUNK * 2) while (per < CHUNK * 32 && res.fetched % (per * 2) === 0) per *= 2;
       const list = await Api.searchCards({
-        name: f.q, lang: f.lang, sort: isPriceSort() ? '' : f.sort, set: f.set.join('|'), type, illustrator: f.ill.join('|'), rarity: f.rar.join('|'),
+        name: f.q, lang: f.lang, sort: isPriceSort() ? '' : f.sort === 'name_desc' ? 'name' : f.sort, order: f.sort === 'name_desc' ? 'DESC' : '', set: f.set.join('|'), type, illustrator: f.ill.join('|'), rarity: f.rar.join('|'),
         category: f.cat.map((c) => catIn(c, f.lang)).filter(Boolean).join('|'),
         page: res.fetched / per + 1, perPage: per,
       });

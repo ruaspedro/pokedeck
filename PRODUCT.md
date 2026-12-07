@@ -63,7 +63,7 @@ Diferente de ferramentas exclusivamente competitivas que impõem regras rígidas
 
 ## Brand Commitments
 
-- **Nome oficial:** **PokeDeck** (textos visíveis da interface já usam esse nome; identificadores internos como o banco IndexedDB `pokedeckt` e a chave `pokedeckt:rates` foram mantidos para não apagar dados já salvos no navegador).
+- **Nome oficial:** **PokeDeck** (em todo o código: banco IndexedDB `pokedeck`, chave `pokedeck:rates`, conta de teste `teste@pokedeck.local`. O nome antigo "Pokedeckt" só aparece onde é preciso ler dados salvos antes da troca — o banco `pokedeckt` é copiado para o novo uma vez e apagado).
 - **Idioma e voz:** Português do Brasil (`pt-BR`), vocabulário simples, consistente e acolhedor para iniciantes ("Coleção", "Decks", "Buscar"), sem jargão desnecessário sem explicação.
 - **Caráter acadêmico e créditos obrigatórios:** projeto acadêmico sem fins comerciais. Deve manter atribuição a TCGdex, PokéAPI, Frankfurter, sprites de terceiros (`vscode-pokemon` e PMD SpriteCollab — CC BY-NC 4.0) e aviso de que Pokémon e Pokémon TCG são marcas de Nintendo, Creatures e GAME FREAK.
 

@@ -48,12 +48,13 @@ const UI = (() => {
   // ---------- Toasts (feedback rápido, não bloqueante) ----------
   const TOAST_ICONS = { info: Icons.info, success: Icons.check, warn: Icons.alert, error: Icons.alert };
 
-  // Tempo na tela (WCAG 2.2.1): nenhum aviso some em menos de 4 s; avisos com ação (ex.: Desfazer) e erros ficam mais.
-  // A barrinha mostra o tempo; mouse ou foco do teclado em cima pausam a contagem.
-  const TOAST_MIN = 4000;
-  const TOAST_TIME = { success: 4000, info: 5000, warn: 8000, error: 8000 };
+  // Avisos rápidos (entre 1,8 s e 5 s); a barrinha verde mostra o tempo restante.
+  // Mouse ou foco do teclado em cima pausam a contagem, para dar tempo de ler ou clicar em "Desfazer".
+  const TOAST_MIN = 1800;
+  const TOAST_MAX = 5000;
+  const TOAST_TIME = { success: 2500, info: 3000, warn: 5000, error: 5000 };
   function toast(message, { type = 'info', action, timeout } = {}) {
-    timeout = Math.max(TOAST_MIN, timeout ?? (action ? 10000 : TOAST_TIME[type] ?? 5000));
+    timeout = Math.min(TOAST_MAX, Math.max(TOAST_MIN, timeout ?? (action ? 4500 : TOAST_TIME[type] ?? 3000)));
     const root = document.getElementById('toast-root');
     const el = document.createElement('div');
     el.className = `toast toast-${type}`;

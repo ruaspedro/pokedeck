@@ -43,7 +43,7 @@ img { image-rendering: auto; }
 
 /* ---------- Papel de parede ---------- */
 body.has-wallpaper {
-  background: var(--wallpaper-color) var(--wallpaper) center / cover no-repeat fixed;
+  background: var(--wallpaper-color) center / cover no-repeat fixed; /* a imagem vem no style do body (Settings.apply) */
   image-rendering: pixelated;
   --surface: rgb(22 22 32 / var(--panel-a, .6));
   --surface-2: rgb(40 40 56 / calc(var(--panel-a, .6) * .95));
@@ -101,10 +101,11 @@ h2 { font-size: 1.05rem; }
 /* ---------- Campos ---------- */
 :is(.field select, .field input, .field textarea, .px-input, .export-box, .search-input, .deck-name) {
   border: 2px solid #0c0c12 !important;
-  background-color: rgb(8 8 14 / 70%);
-  color: var(--ink);
+  background: var(--field, rgb(8 8 14 / 70%));
+  color: var(--field-ink, var(--ink));
   box-shadow: inset 2px 2px 0 rgb(0 0 0 / 35%);
 }
+:is(.field input, .field textarea, .px-input, .search-input, .deck-name, .pe-about-text)::placeholder { color: var(--field-muted, #8f8da3); opacity: 1; }
 .field textarea { width: 100%; padding: 8px 10px; font: inherit; resize: vertical; }
 .px-input { min-height: 38px; padding: 6px 10px; font: inherit; }
 :is(.field select, .field input, .px-input, .field textarea):focus { outline: 2px solid var(--focus); outline-offset: 0; }
@@ -139,14 +140,23 @@ input[type="range"]:focus-visible { outline: 2px solid var(--focus); outline-off
 .modal-head [data-close].icon-btn:focus-visible { background: #c8322a; color: #fff; border-color: #0c0c12; outline: 2px solid var(--focus); outline-offset: 2px; }
 .modal-head [data-close].icon-btn:active { background: #8f150e; transform: translateY(1px); }
 
-/* ---------- Avisos: canto superior direito, com barrinha de tempo ---------- */
-#toast-root { top: 16px; right: 16px; bottom: auto; left: auto; transform: none; width: min(380px, calc(100% - 32px)); align-items: flex-end; }
+/* ---------- Avisos: canto inferior direito, com barrinha de tempo ---------- */
+#toast-root { top: auto; right: 16px; bottom: 16px; left: auto; transform: none; width: min(380px, calc(100% - 32px)); align-items: flex-end; }
 .toast { position: relative; overflow: hidden; width: 100%; border: var(--px-line) !important; transform: translateX(24px); }
 .toast.show { transform: none; }
-.toast-bar { position: absolute; left: 0; bottom: 0; height: 4px; width: 100%; background: var(--brand); transform-origin: left; animation: toast-time linear forwards; }
-.toast-success .toast-bar { background: var(--ok); }
+/* Barrinha de tempo: sempre verde nos avisos de confirmação (só erro e alerta mudam de cor). */
+.toast-bar { position: absolute; left: 0; bottom: 0; height: 4px; width: 100%; background: var(--ok); transform-origin: left; animation: toast-time linear forwards; }
 .toast-error .toast-bar, .toast-warn .toast-bar { background: var(--warn); }
 @keyframes toast-time { from { transform: scaleX(1); } to { transform: scaleX(0); } }
 
 /* O espaço da barra de rolagem fica sempre reservado: abrir/fechar janelas (que travam a rolagem) não desloca a página. */
 html { scrollbar-gutter: stable; }
+
+/* Troca de layout ao abrir/sair de um perfil (Settings.swapLook): o antigo se dissolve no novo. */
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: .5s; animation-timing-function: cubic-bezier(.3, .7, .3, 1); }
+
+/* Números grandes: Silkscreen sem negrito (no negrito o "4" fecha em cima e parece um "9"). */
+:is(.pf-stat strong, .kpi strong, .editor .counter-num, .rule-num, .qty-badge, .bar-value, .lb-count strong) { font-weight: 400; }
+
+/* Sem ligaduras: na Pixelify Sans, "fi" e "fl" viravam um desenho só (o "fi" parecia um "A"). */
+*, *::before, *::after { font-variant-ligatures: none; font-feature-settings: 'liga' 0, 'clig' 0; }

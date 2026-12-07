@@ -1,7 +1,7 @@
 // Tela "Regras e ajuda".
 function RulesView(root) {
   root.innerHTML = `
-    <section class="page page-narrow">
+    <section class="page page-narrow rules-page">
       <div class="page-head"><div>
         <h1>Regras e ajuda</h1>
         <p class="muted">O PokeDeck aplica as regras básicas de montagem do Pokémon TCG enquanto você monta seu deck.</p>
@@ -38,11 +38,6 @@ function RulesView(root) {
         <li><strong>Ajuste as quantidades</strong> no painel do deck com os botões − e +, ou remova a carta pela lixeira (dá para desfazer).</li>
         <li><strong>Salve</strong> com o botão "Salvar" ou <span class="kbd">Ctrl</span> + <span class="kbd">S</span>. Decks incompletos podem ser salvos como rascunho.</li>
       </ol>
-
-      <div class="callout">
-        ${Icons.info}
-        <p>Os decks ficam salvos <strong>apenas neste navegador</strong> (armazenamento local). Use "Copiar lista" para guardar ou compartilhar um deck em texto.</p>
-      </div>
 
       <a class="btn btn-primary" href="#/perfil/decks">${Icons.layers} Ir para Meus decks</a>
     </section>`;

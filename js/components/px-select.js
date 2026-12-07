@@ -81,13 +81,29 @@ const PxSelect = (() => {
     const live = list.querySelector('.pxs-live');
     const norm = (t) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
+    // data-sort-toggle (menus "Ordem"): opções com o mesmo data-pair viram UMA linha com seta (▼ padrão, ▲ invertida).
+    // Escolher outro critério usa a direção padrão; clicar de novo no critério escolhido inverte.
+    const sortToggle = select.dataset.sortToggle !== undefined;
+    const pairOf = (o) => (sortToggle && o.dataset.pair) || null;
+    const groupOf = (o) => (pairOf(o) ? [...select.options].filter((x) => x.dataset.pair === o.dataset.pair) : [o]);
+    function sortRow(o, i) {
+      const group = groupOf(o);
+      const on = group.find((x) => x.selected);
+      const shown = on || group[0];
+      const up = group.length > 1 && shown.dataset.dir === 'asc';
+      const arrow = group.length > 1 ? `<span class="pxs-dir ${on ? '' : 'is-dim'}" aria-hidden="true">${PixelIcons.icon(up ? 'up' : 'down')}</span>` : '';
+      const label = group[0].dataset.label || group[0].textContent;
+      return `<div class="pxs-opt pxs-sort ${on ? 'is-on' : ''}" id="${optsId}-opt-${i}" role="option" data-i="${i}" aria-selected="${!!on}" aria-label="${UI.esc(on ? on.textContent : label)}"><span>${UI.esc(label)}</span>${arrow}</div>`;
+    }
+
     function build() {
       const q = norm(search.value.trim());
       const items = [...select.options].map((o, i) => [o, i])
-        .filter(([o]) => (!multi || o.value) && (!q || norm(o.textContent).includes(q)));
+        .filter(([o]) => (!multi || o.value) && (!q || norm(o.textContent).includes(q)))
+        .filter(([o]) => !pairOf(o) || groupOf(o)[0] === o); // uma linha por critério
       const check = (o) => (multi ? `<span class="pxs-check ${o.selected ? 'is-on' : ''}" aria-hidden="true"></span>` : '');
       clearBtn.hidden = !(multi && select.selectedOptions.length && !q);
-      opts.innerHTML = items.map(([o, i]) => `<div class="pxs-opt ${multi ? 'is-multi' : ''} ${o.selected ? 'is-on' : ''} ${o.disabled ? 'is-off' : ''}" id="${optsId}-opt-${i}" role="option" data-i="${i}" aria-selected="${o.selected}"${o.disabled ? ' aria-disabled="true"' : ''}>${check(o)}${UI.esc(o.textContent)}</div>`).join('');
+      opts.innerHTML = sortToggle ? items.map(([o, i]) => sortRow(o, i)).join('') : items.map(([o, i]) => `<div class="pxs-opt ${multi ? 'is-multi' : ''} ${o.selected ? 'is-on' : ''} ${o.disabled ? 'is-off' : ''}" id="${optsId}-opt-${i}" role="option" data-i="${i}" aria-selected="${o.selected}"${o.disabled ? ' aria-disabled="true"' : ''}>${check(o)}${UI.esc(o.textContent)}</div>`).join('');
       noneEl.hidden = items.length > 0;
       if (q) live.textContent = items.length ? `${items.length} ${items.length === 1 ? 'opção' : 'opções'}` : 'Nada encontrado.';
       else live.textContent = '';
@@ -116,7 +132,7 @@ const PxSelect = (() => {
       if (openOne && openOne !== close) openOne();
       search.value = '';
       // Busca só em listas longas (ou quando pedido com data-search); listas curtas abrem direto nas opções.
-      const withSearch = select.dataset.search === 'on' || (select.dataset.search !== 'off' && select.options.length >= 8);
+      const withSearch = !sortToggle && (select.dataset.search === 'on' || (select.dataset.search !== 'off' && select.options.length >= 8)); // menus Ordem: poucas linhas, sem busca
       search.hidden = !withSearch;
       search.setAttribute('aria-expanded', String(withSearch));
       build();
@@ -126,7 +142,10 @@ const PxSelect = (() => {
       wrap.classList.add('is-open');
       // Abre para cima se não couber embaixo.
       const r = btn.getBoundingClientRect();
-      wrap.classList.toggle('drop-up', innerHeight - r.bottom < Math.min(320, list.scrollHeight + 12) && r.top > innerHeight - r.bottom);
+      const float = select.dataset.float !== undefined;
+      if (float) placeFloat(r);
+      wrap.classList.toggle('drop-up', innerHeight - r.bottom < Math.min(float ? 480 : 320, list.scrollHeight + 12) && r.top > innerHeight - r.bottom);
+      if (float) placeFloat(r);
       highlight(Math.max(0, visible().findIndex((el) => el.classList.contains('is-on'))));
       // Abre "desenrolando" a partir do botão.
       const up = wrap.classList.contains('drop-up');
@@ -135,6 +154,23 @@ const PxSelect = (() => {
       (withSearch ? search : btn).focus();
       openOne = close;
     }
+    // data-float: a lista "escapa" da janela (posição fixa na tela), do tamanho do texto mais longo, com as frases
+    // inteiras (como o select do Letterboxd). Fecha se a página ou a janela rolar.
+    function placeFloat(r) {
+      wrap.classList.add('pxs-float');
+      const up = wrap.classList.contains('drop-up');
+      Object.assign(list.style, {
+        left: `${Math.round(r.left)}px`,
+        minWidth: `${Math.round(r.width)}px`,
+        maxWidth: `${Math.round(innerWidth - r.left - 12)}px`,
+        top: up ? 'auto' : `${Math.round(r.bottom + 4)}px`,
+        bottom: up ? `${Math.round(innerHeight - r.top + 4)}px` : 'auto',
+        maxHeight: `${Math.round(Math.max(160, (up ? r.top : innerHeight - r.bottom) - 16))}px`,
+      });
+    }
+    const onScrollAway = (e) => { if (wrap.classList.contains('is-open') && !list.contains(e.target)) close(); };
+    if (select.dataset.float !== undefined) document.addEventListener('scroll', onScrollAway, true);
+
     function close() {
       if (openOne === close) openOne = null;
       btn.setAttribute('aria-expanded', 'false');
@@ -171,6 +207,11 @@ const PxSelect = (() => {
 
     function choose(i) {
       if (multi) return toggle(i);
+      if (sortToggle && pairOf(select.options[i])) {
+        const group = groupOf(select.options[i]);
+        const cur = group.findIndex((x) => x.selected);
+        if (cur >= 0) i = group[(cur + 1) % group.length].index; // mesmo critério: inverte a direção
+      }
       const o = select.options[i];
       if (!o || o.disabled) return;
       if (select.selectedIndex !== i) {

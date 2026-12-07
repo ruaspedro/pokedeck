@@ -17,6 +17,15 @@ const PxChart = (() => {
     return ticks;
   }
 
+  // Largura de um texto na fonte dos rótulos (10px, fonte pixel do site).
+  let ctx = null;
+  function textWidth(text) {
+    ctx ||= document.createElement('canvas').getContext('2d');
+    const fam = getComputedStyle(document.documentElement).getPropertyValue('--font-px').trim() || 'monospace';
+    ctx.font = `10px ${fam}`;
+    return Math.max(ctx.measureText(text).width, String(text).length * 6.5); // piso: fonte ainda carregando
+  }
+
   function line(el, points, { format = (v) => String(v), height = 190, zero = false, empty = 'Sem dados ainda.', title = 'Gráfico de evolução' } = {}) {
     el.classList.add('pxc');
     if (!points.length) { el.innerHTML = `<p class="pxc-empty">${UI.esc(empty)}</p>`; return { destroy() {} }; }
@@ -29,10 +38,11 @@ const PxChart = (() => {
     function draw() {
       const W = Math.max(240, Math.round(el.clientWidth || 480));
       const H = height;
-      const pad = { l: 64, r: 16, t: 14, b: 30 };
       const xs = points.map((p, i) => (typeof p.x === 'number' ? p.x : i));
       const vs = points.map((p) => p.value);
       const ticks = niceTicks(zero ? 0 : Math.min(...vs), Math.max(...vs));
+      // Margem esquerda do tamanho do maior rótulo do eixo Y (ex.: "R$ 3.000,00" na fonte pixel), para nada sair do gráfico.
+      const pad = { l: Math.max(48, Math.ceil(Math.max(...ticks.map((t) => textWidth(format(t))))) + 14), r: 16, t: 14, b: 30 };
       const y0 = ticks[0], y1 = ticks[ticks.length - 1];
       const x0 = Math.min(...xs), x1 = Math.max(...xs);
       const px = (x) => Math.round(pad.l + (x1 === x0 ? (W - pad.l - pad.r) / 2 : ((x - x0) / (x1 - x0)) * (W - pad.l - pad.r)));

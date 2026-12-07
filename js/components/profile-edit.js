@@ -2,8 +2,9 @@
 // "Sobre mim" em BBCode e destaques (cartas em destaque e Pokémon favoritos, com busca e reordenação).
 const ProfileEdit = (() => {
   const { esc } = UI;
-  // Layout junta a disposição dos blocos (em cima) e o "Sobre mim" (embaixo).
-  const TABS = [['info', 'Informações'], ['images', 'Imagens'], ['highlights', 'Destaques'], ['layout', 'Layout']];
+  // Blocos junta a disposição dos blocos (em cima) e o "Sobre mim" (embaixo).
+  // Layout: cenário, papel de parede, cores e Pokémon do topo (o mesmo das Configurações), visto por quem visita o perfil.
+  const TABS = [['info', 'Informações'], ['images', 'Imagens'], ['look', 'Layout'], ['highlights', 'Destaques'], ['layout', 'Blocos']];
   const MAX_SHOWCASE = 8, MAX_FAV = 10, MAX_HISTORY = 6;
   const PRONOUNS = ['ele/dele', 'ela/dela', 'elu/delu', 'ele/ela', 'he/him', 'she/her', 'they/them'];
   const norm = (s) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
@@ -12,14 +13,18 @@ const ProfileEdit = (() => {
 
   const arrow = (dir) => PixelIcons.icon(dir, 'px-arrow');
 
-  // Anima a mudança de altura de um elemento (fromH → altura atual).
+  // Anima a mudança de altura da janela (fromH → altura atual). Mede a janela inteira, e não o conteúdo:
+  // assim abas mais altas que a tela crescem só até o limite visível, sem "pulo".
   function animateHeight(el, fromH) {
     const toH = el.offsetHeight;
     if (Math.abs(toH - fromH) < 2) return;
+    el.getAnimations().forEach((a) => a.cancel());
     el.style.overflow = 'hidden';
-    el.animate([{ height: `${fromH}px` }, { height: `${toH}px` }], { duration: 260, easing: 'cubic-bezier(.25, .8, .3, 1)' })
-      .finished.finally(() => { el.style.overflow = ''; });
+    el.animate([{ height: `${fromH}px` }, { height: `${toH}px` }], { duration: 320, easing: 'cubic-bezier(.2, .8, .25, 1)' })
+      .finished.catch(() => {}).finally(() => { el.style.overflow = ''; });
   }
+  // Conteúdo novo entra com um leve deslize e esmaecer (troca de aba sem corte seco).
+  const fadeIn = (el) => el?.animate([{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none' }], { duration: 260, easing: 'cubic-bezier(.2, .8, .25, 1)' });
 
   function open(startTab = 'info') {
     const u = Auth.current();
@@ -42,7 +47,9 @@ const ProfileEdit = (() => {
     let dexList = null; // lista da Pokédex (carregada sob demanda)
 
     let initial = JSON.stringify(draft); // o que está salvo (muda a cada "Salvar")
-    const dirty = () => JSON.stringify(draft) !== initial;
+    // Aba Layout: as mudanças vão para o rascunho do Settings (prévia na hora; grava junto com o perfil no Salvar).
+    Settings.beginDraft();
+    const dirty = () => JSON.stringify(draft) !== initial || Settings.isDirty();
     let saveRef = null; // função de salvar (definida abaixo)
 
     // Caixa do site perguntando o que fazer com alterações não salvas.
@@ -55,8 +62,8 @@ const ProfileEdit = (() => {
           body: '<p>Você fez alterações no seu perfil que ainda não foram salvas.</p>',
           footer: `
             <button type="button" class="btn btn-ghost" data-close>Continuar editando</button>
-            <button type="button" class="btn btn-ghost btn-danger-text" data-choice="discard">Descartar</button>
-            <button type="button" class="btn btn-primary" data-choice="save">Salvar e sair</button>`,
+            <button type="button" class="btn btn-danger" data-choice="discard">Descartar</button>
+            <button type="button" class="btn btn-primary btn-save" data-choice="save">Salvar e sair</button>`,
           onClose: () => resolve(choice),
         });
         d.foot.addEventListener('click', (e) => {
@@ -74,14 +81,20 @@ const ProfileEdit = (() => {
       beforeClose: async () => {
         if (!dirty()) return true;
         const choice = await askDiscard();
-        if (choice === 'discard') return true;
+        if (choice === 'discard') { Settings.revert(); return true; }
         if (choice === 'save') return saveRef(); // "Salvar e sair": fecha só se salvou
         return false;
+      },
+      onClose: () => {
+        if (Settings.isDirty()) Settings.revert(); else Settings.endDraft();
       },
       body: '<div class="pe"></div>',
       footer: `<button type="button" class="btn btn-ghost" data-close>Fechar</button><button type="button" class="btn btn-primary btn-save" data-save>Salvar</button>`,
     });
     const root = m.body.querySelector('.pe');
+    // "Padrão" ao lado do título (como era nas Configurações): volta o layout ao padrão inicial.
+    m.el.querySelector('.modal-head h2').insertAdjacentHTML('afterend', '<button type="button" class="btn btn-ghost btn-sm st-reset" data-look-reset hidden title="Volta cenário, papel de parede, cores e opacidades para o padrão inicial">Padrão</button>');
+    const resetBtn = m.el.querySelector('[data-look-reset]');
 
     const field = (key, label, attrs = '') => `
       <label class="field field-block"><span>${label}</span><input name="${key}" value="${esc(draft[key])}" ${attrs}></label>`;
@@ -347,16 +360,44 @@ const ProfileEdit = (() => {
     const listOf = (kind) => (kind === 'showcase' ? draft.showcase : draft.favPokemon);
 
     // ---------- Render ----------
+    let opened = false; // a janela terminou de abrir (o Layout pesado só monta depois disso)
+    m.opened.then(() => { opened = true; });
+    let lookToken = 0;
+    // Aba Layout: muitas imagens (GIFs dos Pokémon, miniaturas) — montar no meio de uma animação trava os quadros.
+    // Abrindo a janela ou trocando de aba, mostra a pokébola, monta depois e anima a entrada.
+    function mountLook(defer, fromH) {
+      const host = root.querySelector('.pe-look');
+      const my = ++lookToken;
+      const go = () => {
+        if (my !== lookToken || !host.isConnected) return;
+        const h0 = fromH ?? m.el.offsetHeight;
+        host.classList.remove('is-loading');
+        SettingsModal.mount(host, { resetBtn, account: false });
+        animateHeight(m.el, h0);
+        fadeIn(host);
+      };
+      if (!defer) { host.classList.remove('is-loading'); SettingsModal.mount(host, { resetBtn, account: false }); return; }
+      host.innerHTML = Loader.html();
+      if (!opened) m.opened.then(() => requestAnimationFrame(go));
+      else requestAnimationFrame(() => setTimeout(go, 30)); // deixa o botão da aba pintar antes
+    }
+
     function render(animate = false) {
-      const fromH = root.offsetHeight;
+      const fromH = m.el.offsetHeight;
       const focused = UI.captureFocus(root);
       root.innerHTML = `
-        <nav class="pe-tabs" aria-label="Seções de edição do perfil">${TABS.map(([id, label]) => `<button type="button" data-tab="${id}" aria-pressed="${id === tab}">${label}</button>`).join('')}</nav>
-        <div class="pe-body">${{ info: tabInfo, images: tabImages, layout: tabLayout, about: tabAbout, highlights: tabHighlights }[tab]()}</div>`;
+        <nav class="pe-tabs" aria-label="Seções de edição do perfil">${TABS.map(([id, label]) => `<button type="button" data-tab="${id}" aria-pressed="${id === tab}">${label}</button>`).join('')}<button type="button" class="pe-logout" data-logout aria-label="Sair da conta">${Icons.logout} Sair</button></nav>
+        <div class="pe-body">${{ info: tabInfo, images: tabImages, layout: tabLayout, about: tabAbout, highlights: tabHighlights, look: tabLook }[tab]()}</div>`;
+      resetBtn.hidden = tab !== 'look'; // "Padrão" (ao lado do título) só vale para o Layout
+      if (tab === 'look') mountLook(animate || !opened, animate ? fromH : null);
       UI.restoreFocus(root, focused);
       if (tab === 'layout') preview();
       if (tab === 'highlights') bindHighlights();
-      if (animate) animateHeight(root, fromH);
+      if (animate && tab !== 'look') { animateHeight(m.el, fromH); fadeIn(root.querySelector('.pe-body')); }
+    }
+
+    function tabLook() {
+      return '<div class="pe-look is-loading"></div>';
     }
 
     let timer;
@@ -407,6 +448,15 @@ const ProfileEdit = (() => {
     });
 
     root.addEventListener('click', async (e) => {
+      if (e.target.closest('[data-logout]')) {
+        // Sair da conta (ao lado das abas). Com alterações pendentes, confirma antes (elas se perdem).
+        if (dirty() && !(await UI.confirm({ title: 'Sair da conta?', message: 'Você tem alterações no perfil que ainda não foram salvas. Elas serão perdidas.', confirmLabel: 'Sair', danger: true }))) return;
+        Settings.endDraft();
+        await Auth.logout();
+        window.history.replaceState(null, '', '#/'); // ("history" aqui é a função do histórico de imagens)
+        location.reload();
+        return;
+      }
       const t = e.target.closest('[data-tab]');
       if (t) { if (t.dataset.tab !== tab) { tab = t.dataset.tab; render(true); } return; }
       // Outra cor: seletor do próprio site (janela por cima do Editar perfil).
@@ -634,6 +684,7 @@ const ProfileEdit = (() => {
       try {
         const { accent: _a, accentTo: _t, ...rest } = draft; // a cor de destaque vem do papel de parede (Configurações)
         await Auth.updateProfile({ ...rest, displayName: draft.displayName.trim(), pronouns: draft.pronouns.trim() });
+        Settings.commit(); // layout do perfil (aba Layout)
         initial = JSON.stringify(draft);
         UI.toast('Perfil salvo.', { type: 'success', timeout: 1800 });
         return true;

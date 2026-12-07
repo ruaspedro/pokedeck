@@ -27,12 +27,17 @@ const Auth = (() => {
   // Conta de teste criada no banco local na primeira abertura, para quem for avaliar o site.
   // Fica fora das regras de cadastro (ex.: senha curta) e a senha aparece neste arquivo de propósito.
   const SEED_ACCOUNTS = [
-    { username: 'teste', email: 'teste@pokedeckt.local', password: '123' },
+    { username: 'teste', email: 'teste@pokedeck.local', password: '123' },
   ];
 
   async function seed() {
     for (const acc of SEED_ACCOUNTS) {
-      if (await Db.getBy('users', 'username', acc.username.toLowerCase())) continue;
+      const found = await Db.getBy('users', 'username', acc.username.toLowerCase());
+      if (found) {
+        // Conta criada antes da troca de nome (pokedeckt → pokedeck): atualiza só o e-mail.
+        if (found.email !== acc.email && /@pokedeckt\.local$/.test(found.email || '')) { try { await Db.put('users', { ...found, email: acc.email }); } catch { /* e-mail novo já usado: fica o antigo */ } }
+        continue;
+      }
       const salt = hex(crypto.getRandomValues(new Uint8Array(16)));
       await Db.put('users', {
         id: `seed-${acc.username.toLowerCase()}`,
@@ -181,5 +186,30 @@ const Auth = (() => {
     return user;
   }
 
-  return { AuthError, init, current, hasAccounts, login, register, verifyRecovery, resetPassword, logout, updateProfile, onChange, byUsername, byId, listUsers, setFriend };
+  // Bloqueio: some da lista de amigos dos dois lados e nenhum dos dois vê o perfil do outro.
+  async function setBlocked(otherId, on) {
+    const [me, other] = await Promise.all([Db.get('users', user.id), Db.get('users', otherId)]);
+    if (!other) return user;
+    me.blocked = on ? [...new Set([...(me.blocked || []), otherId])] : (me.blocked || []).filter((x) => x !== otherId);
+    if (on) {
+      me.friends = (me.friends || []).filter((x) => x !== otherId);
+      other.friends = (other.friends || []).filter((x) => x !== me.id);
+      await Db.put('users', other);
+    }
+    await Db.put('users', me);
+    user = publicUser(me);
+    return user;
+  }
+  const iBlocked = (u) => !!u && (user?.blocked || []).includes(u.id);
+  const blockedMe = (u) => !!u && !!user && (u.blocked || []).includes(user.id);
+  const blockedBetween = (u) => iBlocked(u) || blockedMe(u);
+
+  // Denúncia de um usuário: fica guardada no banco local (kv "reports") para a moderação.
+  async function report({ targetId, reason, message }) {
+    const all = (await Db.get('kv', 'reports')) || [];
+    all.push({ id: Date.now().toString(36), from: user.id, target: targetId, reason, message, at: Date.now() });
+    await Db.put('kv', all, 'reports');
+  }
+
+  return { AuthError, init, current, hasAccounts, login, register, verifyRecovery, resetPassword, logout, updateProfile, onChange, byUsername, byId, listUsers, setFriend, setBlocked, iBlocked, blockedMe, blockedBetween, report };
 })();

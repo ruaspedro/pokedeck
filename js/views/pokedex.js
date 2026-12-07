@@ -59,6 +59,7 @@ const PokemonDetail = (() => {
           <div class="card-grid dex-cards"></div>
         </div>`,
     });
+    m.el.classList.add('dex-modal'); // tamanho fixo: não muda conforme o número de cartas do Pokémon
     // Setas ao lado do X para trocar de Pokémon ali mesmo.
     const head = m.el.querySelector('.modal-head');
     head.querySelector('[data-close]').insertAdjacentHTML('beforebegin', `

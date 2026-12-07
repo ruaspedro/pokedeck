@@ -136,7 +136,8 @@ const Scene = (() => {
     const custom = Settings.get('customScene');
     bar.dataset.scene = scene;
     document.body.classList.toggle('scene-none', scene === 'none' || scene === 'color'); // card justo aos botões, sem Pokémon
-    bar.style.setProperty('--scene-custom', scene === 'custom' && custom ? `url("${custom}")` : 'none');
+    // Imagem enviada direto no estilo do fundo (o Firefox ignora url() longas dentro de variáveis de CSS).
+    bar.querySelector('.scene-bg').style.backgroundImage = scene === 'custom' && custom ? `url("${custom.replace(/"/g, '%22')}")` : '';
     bar.style.setProperty('--scene-a', String(Settings.get('sceneOpacity')));
     setPets(scene === 'none' || scene === 'color' ? [] : Settings.get('pets'));
   }
@@ -151,9 +152,13 @@ const Scene = (() => {
     bar.querySelector('.scene-search').addEventListener('submit', (e) => {
       e.preventDefault();
       const q = e.target.elements.q.value.trim();
-      location.hash = q ? `#/tcg?q=${encodeURIComponent(q)}` : '#/tcg';
+      location.hash = q ? `#/busca?q=${encodeURIComponent(q)}` : '#/busca'; // busca geral: cartas, decks, listas e usuários
     });
-    bar.querySelector('[data-action="settings"]').addEventListener('click', () => SettingsModal.open());
+    // Saiu da busca (ex.: foi para o perfil): a busca do topo volta a ficar vazia.
+    window.addEventListener('hashchange', () => {
+      if (!/^#\/(?:busca|tcg|explorar)(?:\?|$)/.test(location.hash)) bar.querySelector('.scene-search input').value = '';
+    });
+    bar.querySelector('[data-action="settings"]').addEventListener('click', () => ProfileEdit.open('look')); // Layout: Editar perfil > Layout
     bar.querySelector('[data-action="support"]').addEventListener('click', () => SettingsModal.support());
 
     applyScene();

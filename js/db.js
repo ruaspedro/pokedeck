@@ -1,7 +1,8 @@
 // Banco local do PokeDeck (IndexedDB, dentro do navegador).
 // Interface assíncrona e simples para poder trocar por um backend no futuro sem mexer nas telas.
 const Db = (() => {
-  const NAME = 'pokedeckt';
+  const NAME = 'pokedeck';
+  const LEGACY_NAME = 'pokedeckt'; // nome antigo do banco: os dados são copiados para o novo uma única vez
   const VERSION = 3;
   let dbPromise = null;
 
@@ -35,11 +36,13 @@ const Db = (() => {
         return;
       }
       const req = indexedDB.open(NAME, VERSION);
-      req.onupgradeneeded = () => upgrade(req.result);
+      let fresh = false;
+      req.onupgradeneeded = (e) => { fresh = e.oldVersion === 0; upgrade(req.result); };
       req.onsuccess = () => {
         const db = req.result;
         db.onversionchange = () => db.close(); // outra aba atualizou o banco
-        resolve(db);
+        // Banco recém-criado: traz os dados do banco com o nome antigo, se ele existir.
+        (fresh ? migrateLegacy(db) : Promise.resolve()).then(() => resolve(db), () => resolve(db));
       };
       req.onerror = () => reject(req.error || new Error('Não foi possível abrir o banco local.'));
       req.onblocked = () => reject(new Error('Feche as outras abas do PokeDeck e recarregue a página.'));
@@ -48,6 +51,41 @@ const Db = (() => {
       throw err;
     });
     return dbPromise;
+  }
+
+  // Abre o banco antigo sem criá-lo: se ele não existe, o upgrade é cancelado e nada fica salvo.
+  function openLegacy() {
+    return new Promise((resolve) => {
+      const req = indexedDB.open(LEGACY_NAME);
+      req.onupgradeneeded = () => req.transaction.abort();
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => resolve(null);
+      req.onblocked = () => resolve(null);
+    });
+  }
+
+  // Copia tudo do banco antigo para o novo numa transação só; deu certo, apaga o antigo.
+  async function migrateLegacy(db) {
+    const old = await openLegacy();
+    if (!old) return;
+    const stores = [...old.objectStoreNames].filter((n) => db.objectStoreNames.contains(n));
+    if (!stores.length) { old.close(); return; }
+    const rows = {};
+    const rtx = old.transaction(stores, 'readonly');
+    await Promise.all(stores.map(async (n) => {
+      const s = rtx.objectStore(n);
+      const [keys, values] = await Promise.all([request(s.getAllKeys()), request(s.getAll())]);
+      rows[n] = { keys, values, inline: !!s.keyPath };
+    }));
+    old.close();
+    const wtx = db.transaction(stores, 'readwrite');
+    const done = complete(wtx);
+    for (const n of stores) {
+      const s = wtx.objectStore(n), { keys, values, inline } = rows[n];
+      values.forEach((v, i) => (inline ? s.put(v) : s.put(v, keys[i])));
+    }
+    await done;
+    indexedDB.deleteDatabase(LEGACY_NAME);
   }
 
   const request = (req) => new Promise((resolve, reject) => {

@@ -6,7 +6,7 @@ Criação e organização de decks de Pokémon TCG. Front-end puro (HTML, CSS e 
 
 ### Windows (recomendado)
 
-1. Baixe o projeto: `git clone https://github.com/ruaspedro/pokedeckt.git` (ou "Code" → "Download ZIP" e extraia).
+1. Baixe o projeto: `git clone https://github.com/ruaspedro/pokedeck.git` (ou "Code" → "Download ZIP" e extraia).
 2. Dê dois cliques em **`setup.bat`**.
 
 O `setup.bat` instala o que falta e abre o site:

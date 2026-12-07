@@ -68,6 +68,7 @@ function ProfileView(root, { username = null, tab = 'profile', only = null } = {
   const { esc } = UI;
   const TABS = [['profile', 'Perfil'], ['collection', 'Coleção'], ['decks', 'Decks'], ['lists', 'Listas'], ['friends', 'Amigos'], ['stats', 'Estatísticas']];
   let alive = true, entered = false;
+  let blocked = false; // perfil que eu bloqueei: só o cabeçalho, com Desbloquear
   let user = null, isMe = false, decks = [], collection = [], lists = [], friends = [], rates = null, likes = new Set();
   const monthYear = new Intl.DateTimeFormat('pt-BR', { month: 'long', year: 'numeric' });
   if (tab === 'value') tab = 'stats';
@@ -80,11 +81,16 @@ function ProfileView(root, { username = null, tab = 'profile', only = null } = {
     user = username && username.toLowerCase() !== me.username.toLowerCase() ? await Auth.byUsername(username) : me;
     if (!alive) return;
     if (!user) {
-      root.innerHTML = `<section class="page page-narrow"><div class="empty empty-hero"><h1>Treinador não encontrado</h1><p class="muted">Não existe ninguém com o usuário "${esc(username)}" neste navegador.</p><a class="btn btn-primary" href="#/perfil">Voltar ao meu perfil</a></div></section>`;
+      root.innerHTML = `<section class="page page-narrow"><div class="empty empty-hero"><h1>Usuário não encontrado</h1><p class="muted">Não existe ninguém com o usuário "${esc(username)}" neste navegador.</p><a class="btn btn-primary" href="#/perfil">Voltar ao meu perfil</a></div></section>`;
       return;
     }
     isMe = user.id === me.id;
-    [decks, collection, lists, friends, rates, likes] = await Promise.all([
+    if (!isMe && Auth.blockedMe(user)) {
+      root.innerHTML = `<section class="page page-narrow"><div class="empty empty-hero"><h1>Perfil indisponível</h1><p class="muted">Este perfil não está disponível para você.</p><a class="btn btn-primary" href="#/perfil">Voltar ao meu perfil</a></div></section>`;
+      return;
+    }
+    blocked = !isMe && Auth.iBlocked(user);
+    [decks, collection, lists, friends, rates, likes] = blocked ? [[], [], [], [], null, new Set()] : await Promise.all([
       Store.ofUser(user.id),
       Collection.ofUser(user.id),
       Lists.ofUser(user.id),
@@ -127,7 +133,11 @@ function ProfileView(root, { username = null, tab = 'profile', only = null } = {
           <div class="pf-actions">
             ${isMe
               ? '<button type="button" class="btn btn-primary btn-sm" data-action="edit">Editar perfil</button>'
-              : `<button type="button" class="btn ${amFriend ? 'btn-ghost' : 'btn-primary'} btn-sm" data-action="friend">${amFriend ? 'Remover amigo' : 'Adicionar amigo'}</button>`}
+              : blocked
+                ? '<button type="button" class="btn btn-primary btn-sm" data-action="unblock">Desbloquear</button>'
+                : `<button type="button" class="btn ${amFriend ? 'btn-danger' : 'btn-primary'} btn-sm" data-action="friend">${amFriend ? 'Remover amigo' : 'Adicionar amigo'}</button>
+                   <button type="button" class="btn btn-danger btn-sm" data-action="block">Bloquear</button>
+                   <button type="button" class="btn btn-ghost btn-sm" data-action="report">Reportar</button>`}
           </div>
           <div class="pf-stats">
             ${stat(st.total, 'Cartas', 'collection')}${stat(decks.length, 'Decks', 'decks')}${stat(lists.length, 'Listas', 'lists')}${stat(friends.length, 'Amigos', 'friends')}
@@ -156,7 +166,8 @@ function ProfileView(root, { username = null, tab = 'profile', only = null } = {
       const vars = [Number.isFinite(user.aboutOpacity) ? `--about-a:${user.aboutOpacity / 100}` : '', bg ? `--about-bg:${bg}` : '', bg2 ? `--about-bg2:${bg2}` : ''].filter(Boolean).join(';');
       const alpha = vars ? ` has-alpha" style="${vars}` : '';
       // Título editável (ou escondido) pelo dono.
-      const head = user.aboutHideTitle ? '' : `<h2 class="px-title">${esc((user.aboutTitle || '').trim() || title)}</h2>`;
+      // Mesmo cabeçalho dos outros blocos: o botão de pausar dos carrosséis do texto fica ao lado do título.
+      const head = user.aboutHideTitle ? '' : `<div class="pf-section-head"><h2 class="px-title">${esc((user.aboutTitle || '').trim() || title)}</h2></div>`;
       return `<section class="pf-section pf-about${alpha}">${head}${body}</section>`;
     }
     const html = id === 'showcase' ? ProfileUI.showcaseHtml(user) : ProfileUI.favoritesHtml(user);
@@ -236,6 +247,7 @@ function ProfileView(root, { username = null, tab = 'profile', only = null } = {
       expensive: (x, y) => (price(y) ?? -1) - (price(x) ?? -1),
       cheap: (x, y) => (price(x) ?? Infinity) - (price(y) ?? Infinity),
       name: (x, y) => x.name.localeCompare(y.name),
+      name_desc: (x, y) => y.name.localeCompare(x.name),
     };
     if (col.sort.startsWith('release')) loadReleases(rows);
     return rows.sort(sorters[col.sort] || sorters.added_new);
@@ -274,6 +286,7 @@ function ProfileView(root, { username = null, tab = 'profile', only = null } = {
   }
 
   const opt = (v, label, cur) => `<option value="${esc(v)}" ${String(v) === String(cur) ? 'selected' : ''}>${esc(label)}</option>`;
+  const sopt = (v, label, cur, pair, dir, group = label) => `<option value="${esc(v)}" data-pair="${pair}" data-dir="${dir}" data-label="${esc(group)}" ${String(v) === String(cur) ? 'selected' : ''}>${esc(label)}</option>`; // par do menu Ordem (▼/▲)
   const mopt = (v, label, list) => `<option value="${esc(v)}" ${list.includes(String(v)) ? 'selected' : ''}>${esc(label)}</option>`;
 
   // Menu "⋮" de uma carta da galeria: preço para todos; quantidade e excluir só no próprio perfil.
@@ -291,7 +304,7 @@ function ProfileView(root, { username = null, tab = 'profile', only = null } = {
       </div>
       <div class="tm-row">
         <button type="button" class="tm-tog ${Likes.has(r.id, r.lang) ? 'is-on' : ''}" data-tm-like aria-pressed="${Likes.has(r.id, r.lang)}">${PixelIcons.icon('heart')} ${Likes.has(r.id, r.lang) ? 'Curtida' : 'Curtir'}</button>
-        <button type="button" class="tm-tog ${Lists.inBuylist(r.id, r.lang) ? 'is-on' : ''}" data-tm-buy aria-pressed="${Lists.inBuylist(r.id, r.lang)}">${PixelIcons.icon('cart')} Buylist</button>
+        <button type="button" class="tm-tog ${Lists.inBuylist(r.id, r.lang) ? 'is-on' : ''}" data-tm-buy aria-pressed="${Lists.inBuylist(r.id, r.lang)}" title="${Lists.inBuylist(r.id, r.lang) ? 'Tirar da lista de compras' : 'Pôr na lista de compras'}">${PixelIcons.icon('cart')} ${Lists.inBuylist(r.id, r.lang) ? 'Nas compras' : 'Comprar'}</button>
       </div>
       <button type="button" class="tm-del" data-tm-del>${Icons.trash} Excluir da coleção</button>` : '';
     return `<div class="tile-menu" role="dialog" aria-label="Opções de ${esc(r.name)}">${price}${edit}</div>`;
@@ -375,7 +388,7 @@ function ProfileView(root, { username = null, tab = 'profile', only = null } = {
           <select class="lb-filter" multiple data-col="ill" data-label="Ilustrador" aria-label="Ilustrador">${[...new Set([...col.ill, ...collection.map((r) => r.illustrator).filter(Boolean)])].sort((a, b) => a.localeCompare(b)).map((n) => mopt(n, n, col.ill)).join('')}</select>
           <select class="lb-filter" multiple data-col="lang" data-label="Idioma" aria-label="Idioma">${[...new Set([...langs, ...(showMissing ? Object.keys(Api.LANGS) : []), ...col.lang])].map((l) => mopt(l, Api.LANGS[l] || l, col.lang)).join('')}</select>
           <select class="lb-filter" multiple data-col="show" data-label="Coleção" data-default="have" aria-label="Coleção">${mopt('have', 'tenho', col.show)}${mopt('missing', 'não tenho', col.show)}</select>
-          <select class="lb-filter lb-sort" data-col="sort" data-static="Ordem" aria-label="Ordenar">${opt('release_new', 'mais nova', col.sort)}${opt('release_old', 'mais antiga', col.sort)}${opt('added_new', 'adicionadas recentemente', col.sort)}${opt('added_old', 'adicionadas há mais tempo', col.sort)}${opt('expensive', 'mais caras', col.sort)}${opt('cheap', 'mais baratas', col.sort)}${opt('name', 'nome (A–Z)', col.sort)}</select>
+          <select class="lb-filter lb-sort" data-col="sort" data-static="Ordem" data-sort-toggle aria-label="Ordenar">${sopt('release_new', 'mais nova', col.sort, 'release', 'desc')}${sopt('release_old', 'mais antiga', col.sort, 'release', 'asc', 'mais nova')}${sopt('added_new', 'adicionadas recentemente', col.sort, 'added', 'desc')}${sopt('added_old', 'adicionadas há mais tempo', col.sort, 'added', 'asc', 'adicionadas recentemente')}${sopt('expensive', 'mais caras', col.sort, 'price', 'desc')}${sopt('cheap', 'mais baratas', col.sort, 'price', 'asc', 'mais caras')}${sopt('name', 'nome (A–Z)', col.sort, 'name', 'desc', 'nome')}${sopt('name_desc', 'nome (Z–A)', col.sort, 'name', 'asc', 'nome')}</select>
           <span class="lb-view" role="group" aria-label="Visualização">
             <button type="button" class="lb-view-btn ${view() === 'grid' ? 'is-on' : ''}" data-col-view="grid" aria-pressed="${view() === 'grid'}" aria-label="Visualização em galeria" title="Galeria">${PixelIcons.icon('viewGrid')}</button>
             <button type="button" class="lb-view-btn ${view() === 'list' ? 'is-on' : ''}" data-col-view="list" aria-pressed="${view() === 'list'}" aria-label="Visualização em lista" title="Lista">${PixelIcons.icon('viewList')}</button>
@@ -419,13 +432,26 @@ function ProfileView(root, { username = null, tab = 'profile', only = null } = {
     body.querySelector('.lb-results').innerHTML = tmp.querySelector('.lb-results').innerHTML;
   }
 
-  // ---------- Aba Decks ----------
-  let deckSort = 'updated_new';
+  // ---------- Abas Decks e Listas: busca à esquerda; quantidade, Ordem e "Novo" à direita ----------
+  const nrm = (t) => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+  // Bate no nome, na descrição ou no nome de alguma carta do deck/lista.
+  const matchQ = (x, q) => !q || nrm(x.name).includes(q) || nrm(x.description).includes(q) || x.cards.some((c) => nrm(c.name).includes(q));
+  const searchBox = (kind, q, label) => `<label class="lb-search">${PixelIcons.icon('search')}<input type="search" data-${kind}-q value="${esc(q)}" placeholder="Buscar" aria-label="${label}"></label>`;
+  const countHtml = (n, one, many) => `<span class="lb-count pf-deck-count" aria-live="polite"><span><strong>${n}</strong> ${n === 1 ? one : many}</span></span>`;
+
+  let deckSort = 'updated_new', deckQ = '';
+  function deckResults() {
+    const shown = decks.filter((d) => matchQ(d, nrm(deckQ.trim())));
+    const html = shown.length
+      ? `<div class="deck-grid">${DeckCards.sort(shown, deckSort, rates).map((d) => DeckCards.card(d, { rates, editable: isMe })).join('')}</div>`
+      : `<div class="empty"><p><strong>Nenhum deck encontrado para “${esc(deckQ.trim())}”.</strong></p></div>`;
+    return { n: shown.length, html };
+  }
   function decksTab() {
-    const count = `<span class="lb-count" aria-live="polite"><span><strong>${decks.length}</strong> ${decks.length === 1 ? 'deck' : 'decks'}</span></span>`;
-    const sortSel = `<select class="lb-filter lb-sort" data-deck-sort data-static="Ordem" aria-label="Ordenar decks">${Object.entries(DeckCards.SORTS).map(([k, [label]]) => opt(k, label, deckSort)).join('')}</select>`;
+    const sortSel = `<select class="lb-filter lb-sort" data-deck-sort data-static="Ordem" data-sort-toggle aria-label="Ordenar decks">${Object.entries(DeckCards.SORTS).map(([k, [label, , pair, dir, group]]) => sopt(k, label, deckSort, pair, dir, group)).join('')}</select>`;
     const add = isMe ? `<button type="button" class="btn btn-primary btn-sm" data-action="new-deck">${Icons.plus} Novo deck</button>` : '';
-    const bar = `<h2 class="sr-only">Decks</h2><div class="lb-bar pf-deck-bar">${count}<div class="pf-deck-tools">${sortSel}${add}</div></div>`;
+    const r = deckResults();
+    const bar = `<h2 class="sr-only">Decks</h2><div class="lb-bar pf-deck-bar">${searchBox('deck', deckQ, 'Buscar decks pelo nome ou por uma carta')}<div class="pf-deck-tools">${countHtml(r.n, 'deck', 'decks')}${sortSel}${add}</div></div>`;
     if (!decks.length) {
       return `${bar}<div class="empty empty-hero">
         <svg viewBox="0 0 32 32" class="empty-ball" aria-hidden="true"><circle cx="16" cy="16" r="14" fill="none" stroke="currentColor" stroke-width="2"/><path d="M2 16h9m10 0h9" stroke="currentColor" stroke-width="2"/><circle cx="16" cy="16" r="4.5" fill="none" stroke="currentColor" stroke-width="2"/></svg>
@@ -437,21 +463,36 @@ function ProfileView(root, { username = null, tab = 'profile', only = null } = {
         </div>` : ''}
       </div>`;
     }
-    return `${bar}<div class="deck-grid">${DeckCards.sort(decks, deckSort, rates).map((d) => DeckCards.card(d, { rates, editable: isMe })).join('')}</div>`;
+    return `${bar}<div class="pf-deck-results">${r.html}</div>`;
   }
 
   // ---------- Aba Lists (mesmo formato dos decks) ----------
-  let listSort = 'updated_new';
-  function listsTab() {
-    const count = `<span class="lb-count" aria-live="polite"><span><strong>${lists.length}</strong> ${lists.length === 1 ? 'lista' : 'listas'}</span></span>`;
-    const sortSel = `<select class="lb-filter lb-sort" data-list-sort data-static="Ordem" aria-label="Ordenar listas">${Object.entries(DeckCards.SORTS).map(([k, [label]]) => opt(k, label, listSort)).join('')}</select>`;
-    const add = isMe ? `<button type="button" class="btn btn-primary btn-sm" data-action="new-list">${Icons.plus} Nova lista</button>` : '';
-    const bar = `<h2 class="sr-only">Listas</h2><div class="lb-bar pf-deck-bar">${count}<div class="pf-deck-tools">${sortSel}${add}</div></div>`;
-    if (!lists.length) return `${bar}<div class="empty"><p><strong>Nenhuma lista.</strong></p></div>`;
-    // A Buylist fica sempre primeiro.
+  let listSort = 'updated_new', listQ = '';
+  function listResults() {
+    // A Lista de compras e as Curtidas ficam sempre primeiro.
     const rank = (l) => (l.system === 'buylist' ? 2 : l.system === 'likes' ? 1 : 0);
-    const sorted = DeckCards.sort(lists, listSort, rates).sort((x, y) => rank(y) - rank(x));
-    return `${bar}<div class="deck-grid">${sorted.map((l) => DeckCards.listCard(l, { rates, editable: isMe })).join('')}</div>`;
+    const shown = lists.filter((l) => matchQ(l, nrm(listQ.trim())));
+    const html = shown.length
+      ? `<div class="deck-grid">${DeckCards.sort(shown, listSort, rates).sort((x, y) => rank(y) - rank(x)).map((l) => DeckCards.listCard(l, { rates, editable: isMe })).join('')}</div>`
+      : `<div class="empty"><p><strong>Nenhuma lista encontrada para “${esc(listQ.trim())}”.</strong></p></div>`;
+    return { n: shown.length, html };
+  }
+  function listsTab() {
+    const sortSel = `<select class="lb-filter lb-sort" data-list-sort data-static="Ordem" data-sort-toggle aria-label="Ordenar listas">${Object.entries(DeckCards.SORTS).map(([k, [label, , pair, dir, group]]) => sopt(k, label, listSort, pair, dir, group)).join('')}</select>`;
+    const add = isMe ? `<button type="button" class="btn btn-primary btn-sm" data-action="new-list">${Icons.plus} Nova lista</button>` : '';
+    const r = listResults();
+    const bar = `<h2 class="sr-only">Listas</h2><div class="lb-bar pf-deck-bar">${searchBox('list', listQ, 'Buscar listas pelo nome ou por uma carta')}<div class="pf-deck-tools">${countHtml(r.n, 'lista', 'listas')}${sortSel}${add}</div></div>`;
+    if (!lists.length) return `${bar}<div class="empty"><p><strong>Nenhuma lista.</strong></p></div>`;
+    return `${bar}<div class="pf-deck-results">${r.html}</div>`;
+  }
+  // Digitar na busca troca só os cartões e a quantidade (o campo não perde o foco).
+  function refreshDeckList(kind) {
+    const box = root.querySelector('.pf-deck-results');
+    if (!box) return;
+    const r = kind === 'deck' ? deckResults() : listResults();
+    box.innerHTML = r.html;
+    const c = root.querySelector('.pf-deck-count');
+    if (c) c.outerHTML = kind === 'deck' ? countHtml(r.n, 'deck', 'decks') : countHtml(r.n, 'lista', 'listas');
   }
 
   // ---------- Aba Friends ----------
@@ -459,7 +500,7 @@ function ProfileView(root, { username = null, tab = 'profile', only = null } = {
     const list = friends.length
       ? `<div class="pf-friends">${friends.map((f) => `
           <a class="pf-friend" href="#/u/${encodeURIComponent(f.username)}">${ProfileUI.avatar(f, 'avatar-md')}<span><strong>${esc(ProfileUI.name(f))}</strong><br><span class="muted small">@${esc(f.username)}</span></span></a>`).join('')}</div>`
-      : `<div class="empty"><p><strong>${isMe ? 'Você ainda não adicionou amigos.' : 'Nenhum amigo por aqui.'}</strong></p>${isMe ? '<p class="muted">Visite o perfil de outros treinadores para adicioná-los como amigos.</p>' : ''}</div>`;
+      : `<div class="empty"><p><strong>${isMe ? 'Você ainda não adicionou amigos.' : 'Nenhum amigo por aqui.'}</strong></p>${isMe ? '<p class="muted">Visite o perfil de outros usuários para adicioná-los como amigos.</p>' : ''}</div>`;
     return `<h2 class="sr-only">Amigos</h2>${list}`;
   }
 
@@ -502,14 +543,16 @@ function ProfileView(root, { username = null, tab = 'profile', only = null } = {
   }
 
   function draw(loading) {
-    const accent = user.accent || '#a3160b';
+    const accent = blocked ? Settings.DEFAULT_SITE_COLOR : user.accent || '#a3160b'; // bloqueado: cores padrão do site
     const body = loading
       ? `<div class="pf-loading" style="min-height:${keepH}px">${POKEBALL_LOADER}</div>`
-      : { profile: profileTab, collection: collectionTab, decks: decksTab, lists: listsTab, friends: friendsTab, stats: statsTab }[tab]();
+      : blocked
+        ? `<div class="empty"><p><strong>Você bloqueou ${esc(ProfileUI.name(user))}.</strong></p><p class="muted">Vocês não veem o perfil um do outro e não podem se adicionar como amigos. Desbloqueie para ver o perfil de novo.</p></div>`
+        : { profile: profileTab, collection: collectionTab, decks: decksTab, lists: listsTab, friends: friendsTab, stats: statsTab }[tab]();
     const top = only === 'collection'
       ? `<div class="page-head"><div><h1 class="px-h1">Minha coleção</h1><p class="muted">${collectionSummary()}</p></div><a class="btn btn-primary" href="#/tcg">${Icons.plus} Adicionar cartas</a></div>`
       : header();
-    const accentTo = /^#[0-9a-f]{6}$/i.test(user.accentTo || '') ? user.accentTo : null;
+    const accentTo = blocked ? Settings.DEFAULT_SITE_TO : /^#[0-9a-f]{6}$/i.test(user.accentTo || '') ? user.accentTo : null;
     const al = (c) => `color-mix(in srgb, ${c} calc(var(--btn-a, 1) * 100%), transparent)`; // opacidade dos botões
     const accentBg = `linear-gradient(to bottom, ${al(accent)}, ${al(accentTo || accent)})`;
     const accentInk = UI.inkFor(accentTo ? ColorPicker.mix(accent, accentTo) : accent);
@@ -580,7 +623,7 @@ function ProfileView(root, { username = null, tab = 'profile', only = null } = {
     const all = await Auth.listUsers();
     const me = Auth.current();
     const dl = root.querySelector('#pf-users');
-    if (dl) dl.innerHTML = all.filter((u) => u.id !== me.id && !(me.friends || []).includes(u.id)).map((u) => `<option value="${esc(u.username)}">`).join('');
+    if (dl) dl.innerHTML = all.filter((u) => u.id !== me.id && !(me.friends || []).includes(u.id) && !Auth.blockedBetween(u)).map((u) => `<option value="${esc(u.username)}">`).join('');
   }
 
   // ---------- Ações ----------
@@ -671,6 +714,28 @@ function ProfileView(root, { username = null, tab = 'profile', only = null } = {
       location.hash = `#/list/${l.id}`;
       return;
     }
+    if (a?.dataset.action === 'block') {
+      const ok = await UI.confirm({
+        title: 'Confirme',
+        message: `Tem certeza de que quer bloquear ${ProfileUI.name(user)}? Vocês deixam de ser amigos, nenhum dos dois vai conseguir ver o perfil, os decks, as listas e a coleção do outro, e vocês não poderão se adicionar como amigos.`,
+        confirmLabel: 'Bloquear',
+        danger: true,
+      });
+      if (!ok) return;
+      await Auth.setBlocked(user.id, true);
+      UI.toast(`${ProfileUI.name(user)} foi bloqueado(a).`, { type: 'success' });
+      profileCache = null;
+      Settings.viewProfile(user.id, { plain: true }); // perfil bloqueado aparece com o layout padrão do site
+      return load();
+    }
+    if (a?.dataset.action === 'unblock') {
+      await Auth.setBlocked(user.id, false);
+      UI.toast(`${ProfileUI.name(user)} foi desbloqueado(a).`, { type: 'success' });
+      profileCache = null;
+      Settings.viewProfile(user.id);
+      return load();
+    }
+    if (a?.dataset.action === 'report') return ReportModal.open(user);
     if (a?.dataset.action === 'friend') {
       const on = !(Auth.current().friends || []).includes(user.id);
       await Auth.setFriend(user.id, on);
@@ -700,8 +765,19 @@ function ProfileView(root, { username = null, tab = 'profile', only = null } = {
     [...root.querySelectorAll('.tile[data-key]')].find((t) => t.dataset.key === key)?.querySelector('[data-tm-toggle]')?.focus();
   };
 
-  let colSearchTimer = null;
+  let colSearchTimer = null, deckSearchTimer = null;
   root.oninput = (e) => {
+    const dq = e.target.closest('[data-deck-q], [data-list-q]');
+    if (dq) {
+      const kind = dq.matches('[data-deck-q]') ? 'deck' : 'list';
+      clearTimeout(deckSearchTimer);
+      deckSearchTimer = setTimeout(() => {
+        if (!alive) return;
+        if (kind === 'deck') deckQ = dq.value; else listQ = dq.value;
+        refreshDeckList(kind);
+      }, 150);
+      return;
+    }
     if (e.target.matches('[data-col-q]')) {
       const val = e.target.value.trim().toLowerCase();
       clearTimeout(colSearchTimer);
@@ -733,8 +809,9 @@ function ProfileView(root, { username = null, tab = 'profile', only = null } = {
     e.preventDefault();
     const u = e.target.elements.u.value.trim();
     const other = u && await Auth.byUsername(u);
-    if (!other) return UI.toast('Nenhum treinador com esse usuário neste navegador.', { type: 'warn' });
+    if (!other) return UI.toast('Nenhum usuário com esse nome neste navegador.', { type: 'warn' });
     if (other.id === Auth.current().id) return UI.toast('Você não pode adicionar a si mesmo.', { type: 'warn' });
+    if (Auth.blockedBetween(other)) return UI.toast('Não é possível adicionar este usuário.', { type: 'warn' });
     await Auth.setFriend(other.id, true);
     user = Auth.current();
     friends = (await Promise.all((user.friends || []).map((id) => Auth.byId(id)))).filter(Boolean);
@@ -757,6 +834,7 @@ function ProfileView(root, { username = null, tab = 'profile', only = null } = {
   const tabDelay = new Promise((r) => setTimeout(r, fromCache ? 380 : 0));
   if (fromCache) {
     ({ user, isMe, decks, collection, lists, friends, rates, likes } = profileCache);
+    blocked = !isMe && Auth.iBlocked(user);
     if (isMe) user = Auth.current(); // dados atuais (ex.: cor de destaque) — o cabeçalho não muda ao terminar de carregar
     render(true);
   } else {

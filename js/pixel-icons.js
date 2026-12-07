@@ -86,6 +86,18 @@ const PixelIcons = (() => {
       '....kwk....',
       '....kkk....',
     ],
+    mail: [
+      'kkkkkkkkkkkkk',
+      'kkwwwwwwwwwkk',
+      'kwkwwwwwwwkwk',
+      'kwwkwwwwwkwwk',
+      'kwwwkwwwkwwwk',
+      'kwwwwkrkwwwwk',
+      'kwwwwwkwwwwwk',
+      'kwwwwwwwwwwwk',
+      'kgggggggggggk',
+      'kkkkkkkkkkkkk',
+    ],
     calendar: [
       '.k..k..k.',
       'kRkkRkkRk',

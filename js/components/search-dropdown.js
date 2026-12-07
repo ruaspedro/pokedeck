@@ -97,7 +97,9 @@ function createSearchDropdown(input, { search, render, onPick, empty = 'Nada enc
     else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); open(false); }
   });
   wrap.addEventListener('focusout', (e) => { if (!wrap.contains(e.relatedTarget)) open(false); });
-  popup.addEventListener('mousedown', (e) => { if (!e.target.closest('input, label')) e.preventDefault(); }); // não tira o foco do campo
+  // Clicar na lista (inclusive no "brilhante") não tira o foco do campo: sem foco, a lista fechava.
+  // O clique continua marcando a caixinha (o mousedown só decide o foco).
+  popup.addEventListener('mousedown', (e) => { if (!e.target.closest('input:not([type=checkbox]):not([type=radio]), textarea')) e.preventDefault(); });
   popup.addEventListener('click', (e) => {
     const row = e.target.closest('.dd-row');
     if (!row || e.target.closest('input, label, button')) return;

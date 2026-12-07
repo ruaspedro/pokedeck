@@ -17,11 +17,13 @@
     { pattern: /^#\/deck\/([\w-]+)$/, nav: 'decks', title: () => 'Editor de deck', view: (m) => EditorView(root, m[1]) },
     { pattern: /^#\/decks$/, nav: 'decks', redirect: '#/perfil/decks' },
     { pattern: /^#\/collection$/, nav: 'collection', redirect: '#/perfil/collection' },
-    // Lista própria abre no mesmo editor dos decks; lista de outro treinador abre só para ver.
+    // Lista própria abre no mesmo editor dos decks; lista de outro usuário abre só para ver.
     { pattern: /^#\/list\/([\w-]+)$/, nav: 'profile', title: (m) => (Lists.get(m[1]) ? 'Editor de lista' : 'Lista de cartas'), view: (m) => (Lists.get(m[1]) ? EditorView(root, m[1], 'list') : ListView(root, m[1])) },
     { pattern: /^#\/pokedex$/, nav: 'pokedex', title: () => 'Pokédex', view: (m, qs) => PokedexView(root, { open: qs.get('n') }) },
     { pattern: /^#\/(?:tcg|explorar)$/, nav: 'tcg', title: () => 'TCG: buscar cartas', view: (m, qs) => ExploreView(root, { query: qs.get('q') || '', type: qs.get('type') || '', set: qs.get('set') || '', illustrator: qs.get('illustrator') || '', rarity: qs.get('rarity') || '', lang: qs.get('lang') || 'pt' }) },
     { pattern: /^#\/regras$/, nav: 'rules', title: () => 'Regras de montagem', view: () => RulesView(root) },
+    { pattern: /^#\/busca$/, nav: 'search', title: (m) => 'Busca', view: (m, qs) => SearchView(root, { q: qs.get('q') || '', type: qs.get('tipo') || 'tudo' }) },
+    { pattern: /^#\/contato$/, nav: 'contact', title: () => 'Fale conosco', view: () => ContactView(root) },
     // A aba Collection do perfil é a tela "My Collection" (o menu destaca a aba certa).
     { pattern: /^#\/perfil(?:\/(\w+))?$/, nav: (m) => (m[1] === 'collection' ? 'collection' : m[1] === 'decks' ? 'decks' : 'profile'), title: (m) => PROFILE_TITLES[m[1]] || 'Meu perfil', view: (m) => ProfileView(root, { tab: m[1] }) },
     { pattern: /^#\/u\/([^/?]+)(?:\/(\w+))?$/, nav: 'profile-other', title: (m) => `Perfil de ${decodeURIComponent(m[1])}`, view: (m) => ProfileView(root, { username: decodeURIComponent(m[1]), tab: m[2] }) },
@@ -62,6 +64,7 @@
     document.body.classList.remove('no-scroll');
     currentHash = hash;
     const match = path.match(route.pattern);
+    syncProfileLook(path);
     current = route.view(match, new URLSearchParams(search));
     // Página nova entra com animação (entre abas do mesmo perfil, só o conteúdo da aba anima — ver ProfileView).
     // (uma animação só, no #app: trocar o conteúdo depois de carregar não reinicia nem pisca)
@@ -134,11 +137,11 @@
       const m = UI.openModal({
         title: 'Sair sem salvar?',
         size: '',
-        body: '<p>Você tem alterações neste deck que ainda não foram salvas.</p>',
+        body: '<p>Você tem alterações que ainda não foram salvas.</p>',
         footer: `
           <button type="button" class="btn btn-ghost" data-close>Continuar editando</button>
-          <button type="button" class="btn btn-ghost btn-danger-text" data-choice="discard">Descartar</button>
-          <button type="button" class="btn btn-primary" data-choice="save">Salvar e sair</button>`,
+          <button type="button" class="btn btn-danger" data-choice="discard">Descartar</button>
+          <button type="button" class="btn btn-primary btn-save" data-choice="save">Salvar e sair</button>`,
         onClose: () => resolve(choice),
       });
       m.foot.addEventListener('click', (e) => {
@@ -197,14 +200,25 @@
   // Cor que predomina numa imagem (papel de parede).
   const imageColor = (url) => UI.dominantColor([url]);
 
+  // Perfil de outro usuário: o site mostra o layout dele (ou o padrão, com "Esconder layout dos perfis"); fora dele, o meu.
+  function syncProfileLook(path) {
+    const m = path.match(/^#\/u\/([^/?]+)/);
+    if (!m) { Settings.viewProfile(null); return; }
+    Auth.byUsername(decodeURIComponent(m[1])).then((u) => Settings.viewProfile(u ? u.id : null, { plain: !!u && Auth.blockedBetween(u) })); // bloqueado: layout padrão
+  }
+
   // Sincroniza a cor de destaque do perfil com o papel de parede (fica salva no perfil para visitantes também).
+  let accentToken = 0;
   async function syncAccent() {
+    const my = ++accentToken;
     // Papel de parede "Cor": segue a cor/degradê escolhido. Imagem: a cor que predomina nela.
     const SCENE_COLORS = { forest: '#6b4423', field: '#7a5230', beach: '#c9a46a', custom: '#4a5068', none: '#2a2a3c' };
     const sc = Settings.get('siteColor'), sg = Settings.get('siteGradient');
     const byWallpaper = Settings.get('wallpaper') === 'color' && sc;
     const url = !byWallpaper && Settings.wallpaperUrl();
-    const fromImage = url ? await imageColor(url) : null;
+    const tone = Settings.WALLPAPERS[Settings.get('wallpaper')]?.tone; // papéis de parede prontos já trazem a cor
+    const fromImage = url ? tone || await imageColor(url) : null;
+    if (my !== accentToken) return; // outra troca de layout chegou antes (ex.: abriu outro perfil)
     const base = byWallpaper ? sc : fromImage || SCENE_COLORS[Settings.get('scene')] || SCENE_COLORS.none;
     const baseTo = byWallpaper && sg?.to ? sg.to : null;
     // Botões: a cor escolhida nas Configurações ou o degradê padrão (#38383b → #09090f).
@@ -213,8 +227,10 @@
     const accent = custom ? bc.color : Settings.DEFAULT_SITE_COLOR;
     const accentTo = custom ? (/^#[0-9a-f]{6}$/i.test(bc.to || '') && bc.to !== bc.color ? bc.to : null) : Settings.DEFAULT_SITE_TO;
     Look.apply({ base, baseTo, accent, accentTo });
+    applyAccent({ accent, accentTo });
+    // Vendo o perfil de outro usuário, o layout é o dele: não mexe na cor salva no meu perfil.
     const u = Auth.current();
-    if (u && (u.accent !== accent || (u.accentTo || null) !== accentTo)) Auth.updateProfile({ accent, accentTo });
+    if (!Settings.viewing() && u && (u.accent !== accent || (u.accentTo || null) !== accentTo)) Auth.updateProfile({ accent, accentTo });
   }
 
   // Cor de destaque do perfil vale para os botões e destaques do site todo.
@@ -241,7 +257,7 @@
   Gate.start(() => {
     ready = true;
     applyAccent(Auth.current());
-    Auth.onChange((u) => { applyAccent(u); Scene.renderUser(); });
+    Auth.onChange((u) => { if (!Settings.viewing()) applyAccent(u); Scene.renderUser(); });
     syncAccent();
     Settings.onChange(syncAccent);
     Scene.init();
