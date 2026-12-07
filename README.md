@@ -4,35 +4,21 @@ Criação e organização de decks de Pokémon TCG. Front-end puro (HTML, CSS e 
 
 ## Como rodar
 
-### Windows (recomendado)
-
 1. Baixe o projeto: `git clone https://github.com/ruaspedro/pokedeck.git` (ou "Code" → "Download ZIP" e extraia).
-2. Dê dois cliques em **`setup.bat`**.
+2. Abra o arquivo **`index.html`** no navegador (dois cliques, ou arraste para uma aba).
 
-O `setup.bat` instala o que falta e abre o site:
+Não precisa instalar nada nem subir servidor: o site funciona direto pelo arquivo (`file://`).
 
-- procura o Python 3 e, se não houver, instala pelo `winget` (sem precisar de administrador);
-- confere o acesso à internet e à API da TCGdex;
-- escolhe uma porta livre (5500, ou a próxima disponível);
-- sobe o servidor local e abre o site em http://localhost:5500 no navegador.
+### Opcional: servidor local
 
-Para parar o site, feche a janela "PokeDeck - servidor". Para abrir de novo, rode o `setup.bat` outra vez.
+Se preferir abrir por `http://localhost`, o **`setup.bat`** (Windows) procura o Python 3 (e instala pelo `winget` se faltar), escolhe uma porta livre (5500 ou a próxima) e abre o site. Para parar, feche a janela "PokeDeck - servidor".
 
-### Linux / macOS
-
-Com o Python 3 instalado, na pasta do projeto:
-
-```bash
-python3 -m http.server 5500
-```
-
-e acesse http://localhost:5500
+No Linux/macOS, com Python 3, na pasta do projeto: `python3 -m http.server 5500` e acesse http://localhost:5500.
 
 ### Requisitos
 
-- Navegador atual (Chrome, Edge, Firefox ou Safari).
+- Navegador atual (Firefox, Chrome, Edge ou Safari).
 - Internet: cartas, preços, imagens e fontes vêm de APIs públicas ([TCGdex](https://tcgdex.dev/), [PokéAPI](https://pokeapi.co/), [Frankfurter](https://frankfurter.dev/)) e do Google Fonts.
-- Não há `npm install` nem build: o único programa necessário é o servidor local do Python.
 
 ### Conta de teste
 
@@ -42,26 +28,32 @@ e acesse http://localhost:5500
 
 A conta é criada automaticamente na primeira vez que o site abre. Também dá para criar uma conta nova na tela de login.
 
-Contas, perfil, decks, coleção, listas e configurações ficam no banco local (IndexedDB) do navegador, separados por usuário. Esses dados ficam só naquele navegador e naquele endereço (porta): outra máquina ou outra porta começa com o banco vazio (com a conta de teste).
+### Onde ficam os dados
+
+Contas, perfil, decks, coleção, listas e layout ficam no banco local (IndexedDB) do navegador, separados por usuário. Esses dados valem só para aquele navegador e aquele endereço: abrir pelo `index.html` e por `http://localhost` são endereços diferentes, assim como outra porta, outra pasta ou outra máquina — cada um começa com o banco vazio (só com a conta de teste). No Firefox, abrindo por arquivo, mover ou renomear a pasta do projeto também muda o endereço.
 
 ## Funcionalidades
 
-Todo o layout segue o estilo pixel art, em tema escuro (ou com papel de parede, nas configurações).
+Todo o layout segue o estilo pixel art (inclusive as fontes), com animações nas trocas de tela e janelas. Todos os textos da interface estão em português.
 
-- **Entrada e login**: pokébola em pixel art girando no carregamento; ela abre com o card de login (entrar com usuário ou e-mail, ou criar conta), fecha e gira de novo ao entrar, e abre num feixe de luz que leva ao perfil. Conta de teste: `teste` / `123`.
-- **Card do topo**: cenário (floresta, praia, campo ou uma imagem enviada pelo usuário) com até 6 Pokémon (962 disponíveis, gerações 1 a 9, quase todos com versão shiny) andando pelo chão, inspirado no [vscode-pokemon](https://github.com/jakobhoeg/vscode-pokemon). Busca de cartas à esquerda; perfil, configurações e suporte à direita, decorados conforme o cenário e sempre na frente dos Pokémon.
-- **Abas flutuantes** (recolhíveis): My Collection, My Decks, Pokédex e TCG.
-- **Configurações**: cenário do topo, papel de parede (pronto ou enviado, com controle de escurecimento) e Pokémon do topo (escolhidos, populares e busca). Os botões do site usam a cor de destaque do perfil.
-- **Perfil**: capa com avatar saindo pela metade, nome com pronomes, dados e "Editar perfil" no canto superior direito, data de nascimento e de entrada. Abas Profile, Collection, Decks, Lists, Friends e Stats. Na aba Profile, cartas em destaque e Pokémon favoritos ficam empilhados de um lado e o "Sobre mim" do outro; dá para reordenar e esconder cada bloco (só o "Sobre mim" ocupa o perfil inteiro). O "Sobre mim" usa BBCode como no MyAnimeList (imagens, cores, tabelas, spoilers, vídeos, `[card]`, `[pokemon]`, `[showcase]` e `[favorites]`).
-- **Listas**: listas de cartas ("Quero ter", "Para trocar"…); cartas entram pelo rodapé do detalhe de qualquer carta.
-- **My Collection**: cartas que o usuário tem, por idioma, com quantidade e valor estimado.
-- **TCG**: catálogo da TCGdex em 12 idiomas, com filtro de idioma; o `+` adiciona à coleção.
-- **Pokédex**: todos os Pokémon (PokéAPI) com sprites em pixel art, cartas do TCG de cada um e favoritos para o perfil.
-- **Stats**: valor da coleção e dos decks, cartas únicas, idiomas, distribuição por idioma, raridade e coleção, e as cartas mais valiosas.
-- **Meus decks**: criar, editar, duplicar, copiar lista em texto e excluir (com confirmação e "Desfazer").
-- **Editor de deck**: busca por nome com filtros de categoria, tipo, coleção e ordenação; adicionar com `+`; ajustar quantidades; contador X/60 com barra de progresso e divisão por categoria.
-- **Preços**: valor de mercado de cada carta (Cardmarket em EUR e TCGplayer em USD, vindos da TCGdex), convertido para reais pela cotação do dia ([Frankfurter](https://frankfurter.dev/)). Aparece no detalhe da carta, em cada linha do deck, no valor estimado total do deck e na lista copiada.
-- **Regras e ajuda** (pelo botão Suporte): explica as regras de montagem e o uso do site.
+- **Entrada e login**: pokébola em pixel art que abre com o card de login (usuário ou e-mail, criar conta, recuperar senha) e leva ao perfil num feixe de luz. Com sessão salva, o site abre direto.
+- **Card do topo**: cenário (floresta, praia, campo ou imagem enviada) com até 6 Pokémon andando (962 disponíveis, gerações 1 a 9, quase todos com versão brilhante), inspirado no [vscode-pokemon](https://github.com/jakobhoeg/vscode-pokemon). Busca à esquerda; perfil, Layout e Suporte à direita.
+- **Busca global**: resultados em blocos (Cartas, Decks, Listas e Usuários) com filtro lateral; a página TCG funciona como busca avançada.
+- **Abas flutuantes** (recolhíveis): perfil, Minha coleção, Meus decks, Pokédex e TCG.
+- **Perfil**: capa com avatar, nome com pronomes, números (cartas, decks, listas, amigos) e data de entrada. Abas Perfil, Coleção, Decks, Listas, Amigos e Estatísticas. Na aba Perfil, cartas em destaque, Pokémon favoritos e o "Sobre mim", que usa BBCode como no MyAnimeList (imagens, cores, tabelas, spoilers, vídeos, `[card]`, `[pokemon]`, `[showcase]`, `[favorites]` e `[stats]`).
+- **Editar perfil**: abas Informações, Imagens, Layout, Destaques e Blocos. Alterações só valem ao Salvar; sair com mudanças pendentes pergunta "Sair sem salvar?".
+- **Layout por perfil**: cenário, papel de parede (pronto, cor/degradê ou imagem enviada, com escurecimento), cores e opacidade de botões, cards e janelas, e Pokémon do topo. Quem visita um perfil vê o site com o layout do dono (dá para desligar em "Esconder layout dos perfis"). Campos, listas e gráficos acompanham as cores escolhidas, com texto legível em cores claras.
+- **Outros treinadores**: adicionar amigo, bloquear e reportar perfil.
+- **Minha coleção**: cartas que o usuário tem, por idioma, com quantidade e valor estimado.
+- **Meus decks e listas**: criar, editar, duplicar, exportar/importar lista em texto, capa, visibilidade (público/privado) e excluir com "Desfazer". Toda conta tem uma "Lista de compras"; curtir uma carta a coloca em "Curtidas".
+- **Editor de deck/lista**: busca com filtros (categoria, tipo, coleção, ilustrador) e ordenação; contador X/60 com divisão por categoria e cartas que faltam na coleção.
+- **TCG**: catálogo da TCGdex em 12 idiomas, com filtros e paginação numerada.
+- **Pokédex**: todos os Pokémon (PokéAPI) em sprites pixel art, com filtros de tipo/geração, versão brilhante, cartas de cada um e favoritos para o perfil.
+- **Detalhe da carta**: dados, ataques, fraqueza, recuo, links para coleção/ilustrador/raridade, botões Coleção/Deck/Lista/Curtir/Comprar e gráfico de preço (7 dias, 30 dias, tudo).
+- **Preços**: valor de mercado (Cardmarket em EUR e TCGplayer em USD, via TCGdex) convertido para reais pela cotação do dia ([Frankfurter](https://frankfurter.dev/)), com histórico diário guardado no navegador.
+- **Estatísticas**: valor da coleção ao longo do tempo, cartas únicas, distribuição por idioma, raridade e coleção, e as mais valiosas.
+- **Suporte**: regras e ajuda, "Fale conosco" (formulário com anexos), créditos dos dados e explicação de onde os dados ficam.
+- **Acessibilidade**: navegação por teclado (Tab), foco visível, ARIA nas janelas e avisos, energias com letra do tipo além da cor.
 
 ## Regras aplicadas
 
@@ -76,45 +68,54 @@ Todo o layout segue o estilo pixel art, em tema escuro (ou com papel de parede, 
 ## Princípios de Design de Interação no sistema
 
 - **Visibilidade**: contador 60, barra de progresso, selo "×N" nas cartas já no deck, estado "Alterações não salvas / Tudo salvo".
-- **Feedback**: avisos (toasts), destaque da linha alterada, esqueletos de carregamento, spinner ao adicionar.
+- **Feedback**: avisos (toasts) com barrinha de tempo, destaque da carta alterada, pokébola girando enquanto carrega.
 - **Restrições**: limite de 60 e de 4 cópias; filtro "Tipo" desativado para Treinadores; nome do deck obrigatório.
 - **Consistência**: mesmos botões `+`/`−`, cores e ícones em todas as telas; cores fixas para cada tipo.
 - **Mapeamento**: `+`/`−` ao lado da quantidade; cartas agrupadas por categoria igual à contagem do topo.
-- **Affordance**: cartas com cursor de zoom, botões arredondados, nome do deck com ícone de lápis.
+- **Affordance**: cartas com cursor de zoom, botões 3D que afundam ao clicar, nome do deck com ícone de lápis.
 - **Prevenção e recuperação de erros**: confirmação ao excluir, "Desfazer" ao remover, aviso ao sair sem salvar (com "Salvar e sair").
 
 ## Estrutura
 
 ```
-index.html
-setup.bat           instala as dependências e abre o site (Windows)
+index.html          página única (abre direto pelo arquivo)
+setup.bat           opcional: servidor local no Windows
+PRODUCT.md          documento de produto do grupo
 css/styles.css      base
 css/gate.css        tela de entrada
 css/pixel.css       tema pixel art do site todo (e modo papel de parede)
-css/layout.css      card do topo, abas flutuantes, perfil, coleção, Pokédex, configurações
+css/layout.css      topo, abas, perfil, coleção, Pokédex, editor, busca, cores do layout
 assets/
   login-bg.gif      fundo da tela de login
   scenes/           cenários do card do topo (vscode-pokemon)
   pets/             sprites dos Pokémon que andam no topo (vscode-pokemon e PMD SpriteCollab)
 js/
-  db.js             banco local (IndexedDB): contas, sessão, decks, coleção, preferências
-  auth.js           login, cadastro, sessão, perfil e amigos (senha com hash SHA-256 + salt)
+  db.js             banco local (IndexedDB): contas, sessão, decks, coleção, listas, preferências
+  auth.js           login, cadastro, sessão, perfil, amigos, bloqueio e denúncia (senha com hash SHA-256 + salt)
   storage.js        decks do usuário
   collection.js     coleção de cartas do usuário
   lists.js          listas de cartas do usuário
-  pets-data.js      lista dos Pokémon com sprite para o topo
-  settings.js       preferências (papel de parede, cenário, Pokémon, abas)
+  likes.js          curtidas de cartas
+  settings.js       layout do perfil (cenário, papel de parede, cores, Pokémon do topo)
+  look.js           cores e opacidade de botões, cards e janelas (e o contraste do texto)
   api.js            cliente TCGdex com idiomas (cache em memória)
   prices.js         preços das cartas e conversão para reais
+  price-history.js  histórico de preços (médias do Cardmarket + registros diários)
+  card-filters.js   filtros de cartas compartilhados (TCG, coleção, editor)
+  rules.js          regras de montagem e validação
   bbcode.js         BBCode do "Sobre mim" (seguro: só tags conhecidas, só links http(s))
+  carousel.js       carrosséis do "Sobre mim"
+  stats-ui.js       blocos de estatísticas
   images.js         upload e redução de imagens (avatar, capa, papel de parede)
   scene.js          card do topo e Pokémon andando
-  pixel-icons.js    ícones em pixel art
+  pets-data.js      lista dos Pokémon com sprite para o topo
   gate.js           tela de entrada: pokébola, card de login e feixe de luz
-  rules.js          regras de montagem e validação
-  ui.js, icons.js   toasts, modais, confirmações, ícones de traço
-  components/       busca de cartas, detalhe da carta, editar perfil, configurações
-  views/            perfil, coleção, Pokédex, TCG, decks, editor, regras
+  loader.js         pokébola de carregamento
+  pixel-icons.js    ícones em pixel art
+  ui.js, icons.js   avisos, janelas, confirmações, foco/teclado, ícones
+  components/       detalhe da carta, busca de cartas, editar perfil, layout, seletor de cor,
+                    listas de opções, gráfico, paginação, denúncia
+  views/            perfil, coleção, Pokédex, TCG, busca, decks, editor, listas, regras, contato
   app.js            roteador por hash
 ```
 
